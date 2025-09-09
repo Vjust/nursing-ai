@@ -1,0 +1,163 @@
+meta {
+  name: Weaviate Ollama API
+  type: http
+  seq: 1
+}
+
+# Health Check
+get {
+  url: {{base_url}}/health
+  meta {
+    name: Health Check
+    seq: 1
+  }
+}
+
+# Text Generation with RAG Query - Fall Prevention
+get {
+  url: {{base_url}}/get_rag?prompt={{queries.fall_prevention}}
+  meta {
+    name: Generate Text - Fall Prevention
+    seq: 2
+  }
+  docs {
+    name: Generate Text - Fall Prevention
+    description: |
+      Tests text generation for fall prevention policies.
+      This query should retrieve relevant documents about fall prevention
+      and generate a comprehensive response.
+  }
+}
+
+# Text Generation with RAG Query - Patient Assessment
+get {
+  url: {{base_url}}/get_rag?prompt={{queries.patient_assessment}}
+  meta {
+    name: Generate Text - Patient Assessment
+    seq: 3
+  }
+  docs {
+    name: Generate Text - Patient Assessment
+    description: |
+      Tests text generation for patient assessment procedures.
+      This query should retrieve relevant documents about patient assessment
+      and generate a comprehensive response.
+  }
+}
+
+# Text Generation with RAG Query - Emergency Procedures
+get {
+  url: {{base_url}}/get_rag?prompt={{queries.emergency_procedures}}
+  meta {
+    name: Generate Text - Emergency Procedures
+    seq: 4
+  }
+  docs {
+    name: Generate Text - Emergency Procedures
+    description: |
+      Tests text generation for emergency department procedures.
+      This query should retrieve relevant documents about emergency procedures
+      and generate a comprehensive response.
+  }
+}
+
+# Text Generation with RAG Query - Peripheral Lines
+get {
+  url: {{base_url}}/get_rag?prompt={{queries.peripheral_lines}}
+  meta {
+    name: Generate Text - Peripheral Lines
+    seq: 5
+  }
+  docs {
+    name: Generate Text - Peripheral Lines
+    description: |
+      Tests text generation for pediatric peripheral lines policies.
+      This query should retrieve relevant documents about peripheral lines
+      and generate a comprehensive response.
+  }
+}
+
+# Text Generation with RAG Query - General Health
+get {
+  url: {{base_url}}/get_rag?prompt={{queries.general_health}}
+  meta {
+    name: Generate Text - General Health
+    seq: 6
+  }
+  docs {
+    name: Generate Text - General Health
+    description: |
+      Tests text generation for general health and safety protocols.
+      This query should retrieve relevant documents about health protocols
+      and generate a comprehensive response.
+  }
+}
+
+# Custom Text Generation Query
+get {
+  url: {{base_url}}/get_rag?prompt={{custom_query}}
+  meta {
+    name: Generate Text - Custom Query
+    seq: 7
+  }
+  docs {
+    name: Generate Text - Custom Query
+    description: |
+      Allows testing with custom queries. Set the custom_query variable
+      to test different prompts and see how the RAG system responds.
+  }
+  vars {
+    custom_query: "What are the key safety protocols for pediatric care?"
+  }
+}
+
+# PDF Ingestion
+post {
+  url: {{base_url}}/ingestion
+  meta {
+    name: Ingest PDFs from S3
+    seq: 8
+  }
+  body: json {
+    {
+      "bucketName": "{{bucket_name}}",
+      "downloadPath": "{{download_path}}"
+    }
+  }
+  docs {
+    name: Ingest PDFs from S3
+    description: |
+      This endpoint ingests PDF documents from an S3 bucket into the Weaviate collection.
+
+      The process:
+      1. Downloads PDFs from the specified S3 bucket
+      2. Processes and chunks the documents
+      3. Embeds the chunks using vector embeddings
+      4. Stores the embeddings in Weaviate for retrieval
+
+      After ingestion, you can test text generation with the queries above.
+  }
+}
+
+# View PDF with Presigned URL
+get {
+  url: {{base_url}}/view-pdf/{{bucket_name}}/{{file_name}}
+  meta {
+    name: Get PDF Presigned URL
+    seq: 9
+  }
+  docs {
+    name: Get PDF Presigned URL
+    description: |
+      This endpoint generates a presigned URL for viewing a PDF file from S3.
+
+      Parameters:
+      - bucket_name: The S3 bucket name
+      - file_name: The name of the file in the bucket
+
+      Returns a presigned URL that can be used to access the PDF file.
+  }
+  vars {
+    file_name: "FALL PREVENTION POLICY_1684849089.5913_27650.pdf"
+  }
+}
