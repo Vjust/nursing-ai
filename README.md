@@ -34,3 +34,22 @@ To run fastapi backend :
 
 ## view in browser
 follow port number from terminal and browse to http://localhost:<port>
+
+# Pre-commit setup (recommended for all contributors)
+
+Pre-commit helps enforce code quality and prevent accidental commits of secrets or large files. To set up pre-commit:
+
+1. Install pre-commit (if not already installed):
+	```bash
+	pip install pre-commit
+	```
+2. Install the git hook in your local repo:
+	```bash
+	pre-commit install
+	```
+3. (Optional) Run all hooks on all files:
+	```bash
+	pre-commit run --all-files
+	```
+
+Pre-commit will now automatically check your code before each commit. If any issues are found, fix them and re-stage the files before committing again.
