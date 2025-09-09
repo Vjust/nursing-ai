@@ -4,11 +4,11 @@ import os
 import boto3
 import uvicorn
 from botocore.config import Config
+from fastapi.middleware.cors import CORSMiddleware
 from get_rag import RAGCollection
-from ingestion import IngestionService
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
+from ingestion import IngestionService
 
 # Configure logging
 logging.basicConfig(
