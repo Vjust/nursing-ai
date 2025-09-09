@@ -2,6 +2,9 @@
 Ingest PDFs into VectorDB (Weaviate)
 And implement a RAG system
 
+## Environment setup
+For local execution, copy `.env_example` to `.env` in each folder (e.g., `fastapi/`, `react-frontend/`) and fill in the required values.
+
 # Install dependencies
 ## Backend dependencies
 
