@@ -1,0 +1,243 @@
+{
+  "Comment": "Data Ingestion Pipeline for Text File Processing with OpenSearch",
+  "StartAt": "S3DownloadTextFiles",
+  "States": {
+    "S3DownloadTextFiles": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${S3DownloadFunction}",
+      "Comment": "Download text files from S3 bucket",
+      "Next": "CheckDuplicates",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "LogError",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "CheckDuplicates": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DuplicateCheckFunction}",
+      "Comment": "Check for duplicate files using checksum validation",
+      "Next": "CheckUniqueFiles",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "LogError",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "CheckUniqueFiles": {
+      "Type": "Choice",
+      "Comment": "Check if there are unique files to process",
+      "Choices": [
+        {
+          "Variable": "$.unique_files",
+          "IsPresent": true,
+          "Next": "ExtractTextFromFiles"
+        }
+      ],
+      "Default": "LogNoFilesToProcess"
+    },
+    "ExtractTextFromFiles": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DocumentExtractionFunction}",
+      "Comment": "Extract text from various file types with semantic chunking",
+      "Next": "CheckExtractedFiles",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "LogError",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "CheckExtractedFiles": {
+      "Type": "Choice",
+      "Comment": "Check if files were successfully extracted",
+      "Choices": [
+        {
+          "Variable": "$.processed_files",
+          "IsPresent": true,
+          "Next": "UploadToOpenSearch"
+        }
+      ],
+      "Default": "LogNoExtractedFiles"
+    },
+    "UploadToOpenSearch": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${OpenSearchUploadFunction}",
+      "Comment": "Upload processed chunks to OpenSearch",
+      "Next": "LogSuccess",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "LogError",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "LogSuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
+      "Comment": "Log successful completion to DynamoDB",
+      "Parameters": {
+        "logs": [
+          {
+            "event_type": "pipeline_completion",
+            "status": "success",
+            "file_key": "pipeline",
+            "checksum": "pipeline_success",
+            "metadata": {
+              "total_files_processed": "$.summary.total_files",
+              "total_chunks_uploaded": "$.summary.total_chunks_uploaded",
+              "index_name": "$.summary.index_name",
+              "file_types_processed": "$.summary.file_types",
+              "execution_arn": "$$.Execution.Name"
+            }
+          }
+        ]
+      },
+      "End": true,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "LogError",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "LogNoFilesToProcess": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
+      "Comment": "Log when no files are available for processing",
+      "Parameters": {
+        "logs": [
+          {
+            "event_type": "pipeline_completion",
+            "status": "no_files",
+            "file_key": "pipeline",
+            "checksum": "no_files",
+            "metadata": {
+              "message": "No unique text files found to process",
+              "execution_arn": "$$.Execution.Name"
+            }
+          }
+        ]
+      },
+      "End": true
+    },
+    "LogNoExtractedFiles": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
+      "Comment": "Log when no files were successfully extracted",
+      "Parameters": {
+        "logs": [
+          {
+            "event_type": "pipeline_completion",
+            "status": "extraction_failed",
+            "file_key": "pipeline",
+            "checksum": "extraction_failed",
+            "metadata": {
+              "message": "No files were successfully extracted",
+              "execution_arn": "$$.Execution.Name"
+            }
+          }
+        ]
+      },
+      "End": true
+    },
+    "LogError": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
+      "Comment": "Log errors to DynamoDB",
+      "Parameters": {
+        "logs": [
+          {
+            "event_type": "pipeline_error",
+            "status": "error",
+            "file_key": "pipeline",
+            "checksum": "error",
+            "metadata": {
+              "execution_arn": "$$.Execution.Name",
+              "state": "$$.State.Name"
+            },
+            "error_message": "$.error"
+          }
+        ]
+      },
+      "End": true
+    }
+  }
+}

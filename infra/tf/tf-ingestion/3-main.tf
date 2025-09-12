@@ -1,0 +1,320 @@
+######################################################
+############# S3 bucket for input PDFs ###############
+######################################################
+
+resource "aws_s3_bucket" "pdf_in" {
+  bucket        = local.input_bucket_name
+  force_destroy = true
+}
+
+# Block public access (recommended)
+resource "aws_s3_bucket_public_access_block" "pdf_in" {
+  bucket                  = aws_s3_bucket.pdf_in.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Default encryption
+resource "aws_s3_bucket_server_side_encryption_configuration" "pdf_in" {
+  bucket = aws_s3_bucket.pdf_in.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# **Enable S3 → EventBridge**
+resource "aws_s3_bucket_notification" "pdf_in_eventbridge" {
+  bucket = aws_s3_bucket.pdf_in.id
+
+  eventbridge = true
+}
+
+
+######################################################
+############### DynamoDB for metadata ################
+######################################################
+
+resource "aws_dynamodb_table" "documents" {
+  name         = "${local.name}-documents"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "ingestion_id"
+
+  attribute {
+    name = "ingestion_id"
+    type = "S"
+  }
+}
+
+######################################################
+########## Step Functions IAM role + policy ##########
+######################################################
+
+resource "aws_iam_role" "sfn_role" {
+  name = "${local.name}-sfn-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Action    = "sts:AssumeRole",
+        Effect    = "Allow",
+        Principal = { Service = "states.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "sfn_policy" {
+  name = "${local.name}-sfn-policy"
+  role = aws_iam_role.sfn_role.id
+  policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Effect = "Allow",
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+        ],
+        Resource = "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "lambda:InvokeFunction",
+          "textract:StartDocumentTextDetection",
+          "textract:GetDocumentTextDetection",
+          "dynamodb:PutItem",
+          "s3:GetObject"
+        ],
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_sfn_state_machine" "ingestion_pipeline" {
+  name     = "${local.name}-state-machine"
+  role_arn = aws_iam_role.sfn_role.arn
+  definition = templatefile("${path.module}/step-functions-definition.json", {
+    S3DownloadFunction         = aws_lambda_function.s3_download.function_name
+    DuplicateCheckFunction     = aws_lambda_function.duplicate_check.function_name
+    DocumentExtractionFunction = aws_lambda_function.document_extraction.function_name
+    OpenSearchUploadFunction   = aws_lambda_function.opensearch_upload.function_name
+    DynamoDBLoggerFunction     = aws_lambda_function.dynamodb_logger.function_name
+    AWS_Region                 = var.aws_region
+    AWS_AccountId              = var.account_id
+  })
+}
+
+
+
+####################################################################################
+########## EventBridge rule: filter S3 ObjectCreated *.pdf and target SFN ##########
+####################################################################################
+
+# Event pattern notes:
+# - S3 must have EventBridge notifications enabled (done above)
+# - Matching on both prefix & suffix in a *single field* is an OR in EventBridge.
+#   For AND semantics, use additional fields or filter in Step Functions/Lambda.
+
+resource "aws_cloudwatch_event_rule" "s3_object_created_pdf" {
+  name        = "${local.name}-s3-object-created-pdf"
+  description = "Trigger SFN when a .pdf is uploaded to the input bucket"
+
+  event_pattern = jsonencode({
+    source      = ["aws.s3"],
+    detail-type = ["Object Created"],
+    detail = {
+      bucket = { name = [aws_s3_bucket.pdf_in.bucket] },
+      object = {
+        key = [{ suffix = ".pdf" }]
+      }
+    }
+  })
+}
+
+# EventBridge needs a role to call Step Functions StartExecution
+resource "aws_iam_role" "eventbridge_invoke_sfn_role" {
+  name = "${local.name}-events-invoke-sfn-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [{
+      Effect    = "Allow",
+      Action    = "sts:AssumeRole",
+      Principal = { Service = "events.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "eventbridge_invoke_sfn_policy" {
+  name = "${local.name}-events-invoke-sfn-policy"
+  role = aws_iam_role.eventbridge_invoke_sfn_role.id
+  policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [{
+      Effect   = "Allow",
+      Action   = ["states:StartExecution"],
+      Resource = aws_sfn_state_machine.ingestion_pipeline.arn
+    }]
+  })
+}
+
+resource "aws_cloudwatch_event_target" "to_sfn" {
+  rule      = aws_cloudwatch_event_rule.s3_object_created_pdf.name
+  target_id = "StartPdfPipeline"
+  arn       = aws_sfn_state_machine.ingestion_pipeline.arn
+  role_arn  = aws_iam_role.eventbridge_invoke_sfn_role.arn
+}
+
+######################################################
+############## Lambda: Shared IAM Role ###############
+######################################################
+
+resource "aws_iam_role" "lambda_exec" {
+  name = "${local.name}-lambda-exec"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Action    = "sts:AssumeRole",
+        Effect    = "Allow",
+        Principal = { Service = "lambda.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
+  role       = aws_iam_role.lambda_exec.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "lambda_extra_perms" {
+  name = "${local.name}-lambda-extra"
+  role = aws_iam_role.lambda_exec.id
+  policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Effect = "Allow",
+        Action = [
+          "s3:GetObject"
+        ],
+        Resource = "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "textract:StartDocumentTextDetection",
+          "textract:GetDocumentTextDetection"
+        ],
+        Resource = "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "dynamodb:PutItem"
+        ],
+        Resource = aws_dynamodb_table.documents.arn
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "bedrock:InvokeModel"
+        ],
+        Resource = "*" # Update with specific Bedrock model ARN if available
+      }
+    ]
+  })
+}
+
+
+######################################################
+################# Lambda Functions ###################
+######################################################
+
+resource "aws_lambda_function" "start_pipeline" {
+  filename      = data.archive_file.start_pipeline.output_path
+  function_name = "${local.name}-start-pipeline"
+  role          = aws_iam_role.lambda_exec.arn
+  handler       = "start_pipeline.handler"
+  runtime       = "python3.12"
+  timeout       = 900
+  memory_size   = 1024
+
+  source_code_hash = data.archive_file.start_pipeline.output_base64sha256
+}
+
+resource "aws_lambda_function" "s3_download" {
+  filename      = data.archive_file.s3_download.output_path
+  function_name = "${local.name}-s3-download"
+  role          = aws_iam_role.lambda_exec.arn
+  handler       = "s3_download.handler"
+  runtime       = "python3.12"
+  timeout       = 900
+  memory_size   = 1024
+
+  source_code_hash = data.archive_file.s3_download.output_base64sha256
+}
+
+
+resource "aws_lambda_function" "duplicate_check" {
+  filename      = data.archive_file.duplicate_check.output_path
+  function_name = "${local.name}-duplicate-check"
+  role          = aws_iam_role.lambda_exec.arn
+  handler       = "duplicate_check.handler"
+  runtime       = "python3.12"
+  timeout       = 300
+
+  source_code_hash = data.archive_file.duplicate_check.output_base64sha256
+}
+
+resource "aws_lambda_function" "document_extraction" {
+  filename      = data.archive_file.document_extraction.output_path
+  function_name = "${local.name}-document-extraction"
+  role          = aws_iam_role.lambda_exec.arn
+  handler       = "document_extraction.handler"
+  runtime       = "python3.12"
+  timeout       = 300
+
+  source_code_hash = data.archive_file.document_extraction.output_base64sha256
+}
+
+resource "aws_lambda_function" "dynamodb_logger" {
+  filename         = data.archive_file.dynamodb_logger.output_path
+  function_name    = "${local.name}-dynamodb-logger"
+  role             = aws_iam_role.lambda_exec.arn
+  handler          = "dynamodb_logger.handler"
+  runtime          = "python3.12"
+  timeout          = 60
+  source_code_hash = data.archive_file.dynamodb_logger.output_base64sha256
+
+  environment {
+    variables = {
+      DDB_TABLE = aws_dynamodb_table.documents.name
+    }
+  }
+
+}
+
+resource "aws_lambda_function" "opensearch_upload" {
+  filename         = data.archive_file.opensearch_upload.output_path
+  function_name    = "${local.name}-opensearch-upload"
+  role             = aws_iam_role.lambda_exec.arn
+  handler          = "opensearch_upload.handler"
+  runtime          = "python3.12"
+  timeout          = 60
+  source_code_hash = data.archive_file.opensearch_upload.output_base64sha256
+
+  environment {
+    variables = {
+      DDB_TABLE = aws_dynamodb_table.documents.name
+    }
+  }
+
+}

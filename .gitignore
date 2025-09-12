@@ -1,15 +1,21 @@
 .venv
 **/id*.pub
 id*.pub
+
+# Terraform state and backup files
 *.tfstate
-*.tfstate.backup
-.terraform
+*.tfstate.*
+.terraform/
 .terraform.lock.hcl
+
+# Terraform variable files
 *.tfvars
+*.tfvars.json
 .env
 __pycache__/
 *.py[cod]
 *$py.class
+
 # Logs
 logs/
 *.log
@@ -37,6 +43,5 @@ secret
 .webpack/
 
 #checkin after sanitising for secrets
-infra
 test_titan_access.py
 **/.DS_Store

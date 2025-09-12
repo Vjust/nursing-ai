@@ -1,0 +1,100 @@
+######################################################
+############ Archive Lambda Functions ################
+######################################################
+
+
+resource "null_resource" "copy_document_extraction" {
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/document_extraction.py ${path.module}/lambdas/document_extraction/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/document_extraction/
+    EOT
+  }
+}
+data "archive_file" "document_extraction" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/document_extraction"
+  output_path = "${path.module}/lambdas/document_extraction.zip"
+  depends_on  = [null_resource.copy_document_extraction]
+}
+
+
+
+
+resource "null_resource" "copy_duplicate_check" {
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/duplicate_check.py ${path.module}/lambdas/duplicate_check/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/duplicate_check/
+    EOT
+  }
+}
+data "archive_file" "duplicate_check" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/duplicate_check"
+  output_path = "${path.module}/lambdas/duplicate_check.zip"
+  depends_on  = [null_resource.copy_duplicate_check]
+}
+
+
+
+resource "null_resource" "copy_start_pipeline" {
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/start_pipeline.py ${path.module}/lambdas/start_pipeline/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/start_pipeline/
+    EOT
+  }
+}
+data "archive_file" "start_pipeline" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/start_pipeline"
+  output_path = "${path.module}/lambdas/start_pipeline.zip"
+  depends_on  = [null_resource.copy_start_pipeline]
+}
+
+
+resource "null_resource" "copy_dynamodb_logger" {
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/dynamodb_logger.py ${path.module}/lambdas/dynamodb_logger/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/dynamodb_logger/
+    EOT
+  }
+}
+data "archive_file" "dynamodb_logger" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/dynamodb_logger"
+  output_path = "${path.module}/lambdas/dynamodb_logger.zip"
+  depends_on  = [null_resource.copy_dynamodb_logger]
+}
+
+resource "null_resource" "copy_s3_download" {
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/s3_download.py ${path.module}/lambdas/s3_download/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/s3_download/
+    EOT
+  }
+}
+data "archive_file" "s3_download" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/s3_download"
+  output_path = "${path.module}/lambdas/s3_download.zip"
+  depends_on  = [null_resource.copy_s3_download]
+}
+
+resource "null_resource" "copy_opensearch_upload" {
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/opensearch_upload.py ${path.module}/lambdas/opensearch_upload/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/opensearch_upload/
+    EOT
+  }
+}
+data "archive_file" "opensearch_upload" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/opensearch_upload"
+  output_path = "${path.module}/lambdas/opensearch_upload.zip"
+  depends_on  = [null_resource.copy_opensearch_upload]
+}
