@@ -116,3 +116,26 @@ data "archive_file" "opensearch_upload" {
   output_path = "${path.module}/lambdas/opensearch_upload.zip"
   depends_on  = [null_resource.copy_opensearch_upload]
 }
+
+
+
+
+### Opensearch Test ############################
+
+resource "null_resource" "copy_opensearch_test" {
+  triggers = {
+    always_run = timestamp()
+  }
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/src/opensearch_test.py ${path.module}/lambdas/opensearch_test/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/opensearch_test/
+    EOT
+  }
+}
+data "archive_file" "opensearch_test" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/opensearch_test"
+  output_path = "${path.module}/lambdas/opensearch_test.zip"
+  depends_on  = [null_resource.copy_opensearch_test]
+}

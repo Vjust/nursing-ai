@@ -354,3 +354,27 @@ resource "aws_lambda_function" "opensearch_upload" {
   }
 
 }
+
+
+resource "aws_lambda_function" "opensearch_upload" {
+  filename         = data.archive_file.opensearch_upload.output_path
+  function_name    = "${local.name}-opensearch-upload"
+  role             = aws_iam_role.lambda_exec.arn
+  handler          = "opensearch_upload.lambda_handler"
+  runtime          = "python3.12"
+  timeout          = 60
+  source_code_hash = data.archive_file.opensearch_upload.output_base64sha256
+
+  environment {
+    variables = {
+      LOG_LEVEL           = "INFO"
+      SKIP_OPENSEARCH     = "true" # Set to "false" to enable OpenSearch upload
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+    }
+  }
+
+}
+vpc_config {
+  subnet_ids         = [aws_subnet.private1.id, aws_subnet.private2.id] # Replace with your subnet IDs
+  security_group_ids = [aws_security_group.lambda_sg.id]                # Replace with your security group ID
+}
