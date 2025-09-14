@@ -16,6 +16,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# zip archives for lambda deployment packages
+**/lambdas/*.zip
+
 # Logs
 logs/
 *.log

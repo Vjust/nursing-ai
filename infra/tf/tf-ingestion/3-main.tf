@@ -38,13 +38,24 @@ resource "aws_s3_bucket_notification" "pdf_in_eventbridge" {
 ############### DynamoDB for metadata ################
 ######################################################
 
-resource "aws_dynamodb_table" "documents" {
-  name         = "${local.name}-documents"
+resource "aws_dynamodb_table" "ingestion_log" {
+  name         = "${local.name}-ingestion-log"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "ingestion_id"
 
   attribute {
     name = "ingestion_id"
+    type = "S"
+  }
+}
+
+resource "aws_dynamodb_table" "embedding_table" {
+  name         = "${local.name}-embedding-table"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "embedding_id"
+
+  attribute {
+    name = "embedding_id"
     type = "S"
   }
 }
@@ -218,9 +229,22 @@ resource "aws_iam_role_policy" "lambda_extra_perms" {
       {
         Effect = "Allow",
         Action = [
-          "dynamodb:PutItem"
+          "dynamodb:PutItem",
+          "dynamodb:DescribeTable"
         ],
-        Resource = aws_dynamodb_table.documents.arn
+        Resource = [aws_dynamodb_table.ingestion_log.arn,
+          aws_dynamodb_table.embedding_table.arn
+        ]
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "es:ESHttpPut",
+          "es:ESHttpPost",
+          "es:ESHttpGet",
+          "es:ESHttpDelete"
+        ],
+        Resource = "*" # Replace with your OpenSearch domain ARN for tighter security
       },
       {
         Effect = "Allow",
@@ -238,28 +262,25 @@ resource "aws_iam_role_policy" "lambda_extra_perms" {
 ################# Lambda Functions ###################
 ######################################################
 
-resource "aws_lambda_function" "start_pipeline" {
-  filename      = data.archive_file.start_pipeline.output_path
-  function_name = "${local.name}-start-pipeline"
-  role          = aws_iam_role.lambda_exec.arn
-  handler       = "start_pipeline.handler"
-  runtime       = "python3.12"
-  timeout       = 900
-  memory_size   = 1024
 
-  source_code_hash = data.archive_file.start_pipeline.output_base64sha256
-}
 
 resource "aws_lambda_function" "s3_download" {
   filename      = data.archive_file.s3_download.output_path
   function_name = "${local.name}-s3-download"
   role          = aws_iam_role.lambda_exec.arn
-  handler       = "s3_download.handler"
+  handler       = "s3_download.lambda_handler"
   runtime       = "python3.12"
   timeout       = 900
   memory_size   = 1024
 
   source_code_hash = data.archive_file.s3_download.output_base64sha256
+  environment {
+    variables = {
+      LOG_LEVEL           = "INFO"
+      S3_BUCKET_NAME      = aws_s3_bucket.pdf_in.bucket
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+    }
+  }
 }
 
 
@@ -267,36 +288,49 @@ resource "aws_lambda_function" "duplicate_check" {
   filename      = data.archive_file.duplicate_check.output_path
   function_name = "${local.name}-duplicate-check"
   role          = aws_iam_role.lambda_exec.arn
-  handler       = "duplicate_check.handler"
+  handler       = "duplicate_check.lambda_handler"
   runtime       = "python3.12"
   timeout       = 300
 
   source_code_hash = data.archive_file.duplicate_check.output_base64sha256
+  environment {
+    variables = {
+      LOG_LEVEL           = "INFO"
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+    }
+  }
 }
 
 resource "aws_lambda_function" "document_extraction" {
   filename      = data.archive_file.document_extraction.output_path
   function_name = "${local.name}-document-extraction"
   role          = aws_iam_role.lambda_exec.arn
-  handler       = "document_extraction.handler"
+  handler       = "document_extraction.lambda_handler"
   runtime       = "python3.12"
   timeout       = 300
 
   source_code_hash = data.archive_file.document_extraction.output_base64sha256
+  environment {
+    variables = {
+      LOG_LEVEL           = "INFO"
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+    }
+  }
 }
 
 resource "aws_lambda_function" "dynamodb_logger" {
   filename         = data.archive_file.dynamodb_logger.output_path
   function_name    = "${local.name}-dynamodb-logger"
   role             = aws_iam_role.lambda_exec.arn
-  handler          = "dynamodb_logger.handler"
+  handler          = "dynamodb_logger.lambda_handler"
   runtime          = "python3.12"
   timeout          = 60
   source_code_hash = data.archive_file.dynamodb_logger.output_base64sha256
 
   environment {
     variables = {
-      DDB_TABLE = aws_dynamodb_table.documents.name
+      LOG_LEVEL           = "INFO"
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
     }
   }
 
@@ -306,14 +340,16 @@ resource "aws_lambda_function" "opensearch_upload" {
   filename         = data.archive_file.opensearch_upload.output_path
   function_name    = "${local.name}-opensearch-upload"
   role             = aws_iam_role.lambda_exec.arn
-  handler          = "opensearch_upload.handler"
+  handler          = "opensearch_upload.lambda_handler"
   runtime          = "python3.12"
   timeout          = 60
   source_code_hash = data.archive_file.opensearch_upload.output_base64sha256
 
   environment {
     variables = {
-      DDB_TABLE = aws_dynamodb_table.documents.name
+      LOG_LEVEL           = "INFO"
+      SKIP_OPENSEARCH     = "true" # Set to "false" to enable OpenSearch upload
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
     }
   }
 
