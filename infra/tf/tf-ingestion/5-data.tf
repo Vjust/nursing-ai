@@ -4,6 +4,9 @@
 
 
 resource "null_resource" "copy_document_extraction" {
+  triggers = {
+    always_run = timestamp()
+  }
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/document_extraction.py ${path.module}/lambdas/document_extraction/
@@ -22,6 +25,9 @@ data "archive_file" "document_extraction" {
 
 
 resource "null_resource" "copy_duplicate_check" {
+  triggers = {
+    always_run = timestamp()
+  }
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/duplicate_check.py ${path.module}/lambdas/duplicate_check/
@@ -39,6 +45,9 @@ data "archive_file" "duplicate_check" {
 
 
 resource "null_resource" "copy_start_pipeline" {
+  triggers = {
+    always_run = timestamp()
+  }
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/start_pipeline.py ${path.module}/lambdas/start_pipeline/
@@ -55,6 +64,9 @@ data "archive_file" "start_pipeline" {
 
 
 resource "null_resource" "copy_dynamodb_logger" {
+  triggers = {
+    always_run = timestamp()
+  }
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/dynamodb_logger.py ${path.module}/lambdas/dynamodb_logger/
@@ -70,6 +82,9 @@ data "archive_file" "dynamodb_logger" {
 }
 
 resource "null_resource" "copy_s3_download" {
+  triggers = {
+    always_run = timestamp()
+  }
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/s3_download.py ${path.module}/lambdas/s3_download/
@@ -85,6 +100,9 @@ data "archive_file" "s3_download" {
 }
 
 resource "null_resource" "copy_opensearch_upload" {
+  triggers = {
+    always_run = timestamp()
+  }
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/opensearch_upload.py ${path.module}/lambdas/opensearch_upload/

@@ -19,6 +19,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
     Lambda handler for checking duplicate files
 
+    Check dynamodb if the checksum exists (as a duplicate check)
+
     Expected event structure:
     {
         "files": [

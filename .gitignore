@@ -48,3 +48,5 @@ secret
 #checkin after sanitising for secrets
 test_titan_access.py
 **/.DS_Store
+temp**/*
+tmp**/*
