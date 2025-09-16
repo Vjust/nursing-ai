@@ -63,6 +63,11 @@
         {
           "Variable": "$.unique_files",
           "IsPresent": true,
+          "Next": "LogNoFilesToProcess"
+        },
+        {
+          "Variable": "$.unique_files",
+          "IsPresent": false,
           "Next": "ExtractTextFromFiles"
         }
       ],

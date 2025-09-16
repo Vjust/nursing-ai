@@ -115,9 +115,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     'folder': file_data.get('folder', '')
                 })
 
-        logger.info(f"Duplicate check completed: {len(unique_files)} unique, {len(duplicate_files)} duplicates")
+        logger.info(f"~~~~~~~~~~~ Before return 200. Duplicate check completed: {len(unique_files)} unique, {len(duplicate_files)} duplicates")
 
-        return create_response(200, {
+        return create_response(200, 
+            json.dumps({
             'status': 'success',
             'message': f'Found {len(unique_files)} unique files and {len(duplicate_files)} duplicates',
             'unique_files': unique_files,
@@ -127,7 +128,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 'unique_count': len(unique_files),
                 'duplicate_count': len(duplicate_files)
             }
-        })
+        }))
 
     except Exception as e:
         logger.error(f"Error in duplicate check handler: {str(e)}")

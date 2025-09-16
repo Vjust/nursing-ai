@@ -4,12 +4,16 @@
   "States": {
     "S3DownloadTextFiles": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${S3DownloadFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${S3DownloadFunction}",
       "Comment": "Download text files from S3 bucket",
       "Next": "CheckDuplicates",
       "Retry": [
         {
-          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
           "IntervalSeconds": 2,
           "MaxAttempts": 3,
           "BackoffRate": 2.0
@@ -17,7 +21,9 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": ["States.ALL"],
+          "ErrorEquals": [
+            "States.ALL"
+          ],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -25,12 +31,16 @@
     },
     "CheckDuplicates": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${DuplicateCheckFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DuplicateCheckFunction}",
       "Comment": "Check for duplicate files using checksum validation",
       "Next": "CheckUniqueFiles",
       "Retry": [
         {
-          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
           "IntervalSeconds": 2,
           "MaxAttempts": 3,
           "BackoffRate": 2.0
@@ -38,7 +48,9 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": ["States.ALL"],
+          "ErrorEquals": [
+            "States.ALL"
+          ],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -51,6 +63,11 @@
         {
           "Variable": "$.unique_files",
           "IsPresent": true,
+          "Next": "LogNoFilesToProcess"
+        },
+        {
+          "Variable": "$.unique_files",
+          "IsPresent": false,
           "Next": "ExtractTextFromFiles"
         }
       ],
@@ -58,12 +75,16 @@
     },
     "ExtractTextFromFiles": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${DocumentExtractionFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DocumentExtractionFunction}",
       "Comment": "Extract text from various file types with semantic chunking",
       "Next": "CheckExtractedFiles",
       "Retry": [
         {
-          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
           "IntervalSeconds": 2,
           "MaxAttempts": 3,
           "BackoffRate": 2.0
@@ -71,7 +92,9 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": ["States.ALL"],
+          "ErrorEquals": [
+            "States.ALL"
+          ],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -91,12 +114,16 @@
     },
     "UploadToOpenSearch": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${OpenSearchUploadFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${OpenSearchUploadFunction}",
       "Comment": "Upload processed chunks to OpenSearch",
       "Next": "LogSuccess",
       "Retry": [
         {
-          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
           "IntervalSeconds": 2,
           "MaxAttempts": 3,
           "BackoffRate": 2.0
@@ -104,7 +131,9 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": ["States.ALL"],
+          "ErrorEquals": [
+            "States.ALL"
+          ],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -112,7 +141,7 @@
     },
     "LogSuccess": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${DynamoDBLoggerFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
       "Comment": "Log successful completion to DynamoDB",
       "Parameters": {
         "logs": [
@@ -134,7 +163,11 @@
       "End": true,
       "Retry": [
         {
-          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
           "IntervalSeconds": 2,
           "MaxAttempts": 3,
           "BackoffRate": 2.0
@@ -142,7 +175,9 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": ["States.ALL"],
+          "ErrorEquals": [
+            "States.ALL"
+          ],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -150,7 +185,7 @@
     },
     "LogNoFilesToProcess": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${DynamoDBLoggerFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
       "Comment": "Log when no files are available for processing",
       "Parameters": {
         "logs": [
@@ -170,7 +205,7 @@
     },
     "LogNoExtractedFiles": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${DynamoDBLoggerFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
       "Comment": "Log when no files were successfully extracted",
       "Parameters": {
         "logs": [
@@ -190,7 +225,7 @@
     },
     "LogError": {
       "Type": "Task",
-      "Resource": "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${DynamoDBLoggerFunction}",
+      "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DynamoDBLoggerFunction}",
       "Comment": "Log errors to DynamoDB",
       "Parameters": {
         "logs": [

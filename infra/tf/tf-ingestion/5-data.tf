@@ -3,6 +3,18 @@
 ######################################################
 
 
+resource "null_resource" "copy_stepfunction_definition" {
+  triggers = {
+    always_run = timestamp()
+  }
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/stepfunction/step-functions-definition.json ${path.module}/
+    EOT
+  }
+}
+
+
 resource "null_resource" "copy_document_extraction" {
   triggers = {
     always_run = timestamp()
@@ -139,3 +151,25 @@ data "archive_file" "opensearch_test" {
   output_path = "${path.module}/lambdas/opensearch_test.zip"
   depends_on  = [null_resource.copy_opensearch_test]
 }
+
+# data "archive_file" "document_extraction_layer" {
+#   type        = "zip"
+#   source_dir  = "${path.module}/lambdas/document_extraction_layer"
+#   output_path = "${path.module}/lambdas/document_extraction_layer.zip"
+#   depends_on  = [null_resource.copy_document_extraction]
+# }
+
+resource "aws_lambda_layer_version" "document_extraction_layer" {
+  filename            = "${path.module}/lambdas/document_extraction_layer.zip" # Path to your layer zip file
+  layer_name          = "document-extraction-layer"
+  compatible_runtimes = ["python3.12"]
+  description         = "Dependencies for document extraction Lambda"
+}
+
+
+# resource "aws_lambda_layer_version" "document_extraction_layer" {
+#   filename            = "${path.module}/lambdas/document_extraction_layer1.zip" # Path to your layer zip file
+#   layer_name          = "document-extraction-deps"
+#   compatible_runtimes = ["python3.8", "python3.9", "python3.10", "python3.12"]
+#   description         = "Dependencies for document extraction Lambda"
+# }

@@ -49,9 +49,9 @@ def log_to_dynamodb(
     # return
     try:
         table = dynamodb.Table(table_name)
-
+                
         log_entry = {
-            'id': str(uuid.uuid4()),
+            'ingestion_id': str(uuid.uuid4()),
             'timestamp': datetime.utcnow().isoformat(),
             'event_type': event_type,
             'status': status,
@@ -61,10 +61,10 @@ def log_to_dynamodb(
             'error_message': error_message,
             'ttl': int((datetime.utcnow().timestamp() + (365 * 24 * 60 * 60)))  # 1 year TTL
         }
-
+        
         table.put_item(Item=log_entry)
         logger.info(f"Logged {event_type} event to DynamoDB for file: {file_key}")
-
+        
     except Exception as e:
         logger.error(f"Failed to log to DynamoDB: {str(e)}")
 
@@ -72,7 +72,7 @@ def check_duplicate_file(table_name: str, checksum: str) -> bool:
     """Check if file with given checksum already exists and was successfully processed"""
     try:
         table = dynamodb.Table(table_name)
-
+        
         # Only check for files that were successfully processed (not just logged)
         # Use ExpressionAttributeNames to handle reserved keywords
         response = table.scan(
@@ -86,9 +86,9 @@ def check_duplicate_file(table_name: str, checksum: str) -> bool:
                 ':status': 'success'
             }
         )
-
+        
         return len(response['Items']) > 0
-
+        
     except Exception as e:
         logger.error(f"Failed to check for duplicate file: {str(e)}")
         return False

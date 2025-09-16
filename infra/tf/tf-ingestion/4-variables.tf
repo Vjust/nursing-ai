@@ -19,10 +19,16 @@ variable "opensearch_domain_endpoint" {
   type        = string
 }
 
+variable "sg_id_list" {
+  type        = list(string)
+  description = "List of security group IDs for Lambda"
+}
+
 variable "sg_id" {
-  description = "Security Group ID"
+  description = "Security Group"
   type        = string
 }
+
 variable "vpc_id" {
   description = "VPC ID"
   type        = string

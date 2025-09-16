@@ -50,3 +50,6 @@ test_titan_access.py
 **/.DS_Store
 temp**/*
 tmp**/*
+
+
+*/Nursing_Policy_Assistant/infra/tf/tf-ingestion/lambdas/document_extraction_layer

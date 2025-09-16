@@ -51,7 +51,7 @@ def log_to_dynamodb(
         table = dynamodb.Table(table_name)
                 
         log_entry = {
-            'id': str(uuid.uuid4()),
+            'ingestion_id': str(uuid.uuid4()),
             'timestamp': datetime.utcnow().isoformat(),
             'event_type': event_type,
             'status': status,
