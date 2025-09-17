@@ -46,3 +46,18 @@ variable "private_subnet_ids" {
   description = "List of private subnet IDs"
   type        = list(string)
 }
+
+variable "sftp_private_key" {
+  description = "SFTP secret"
+  type        = string
+}
+
+variable "sftp_username" {
+  description = "SFTP username secret"
+  type        = string
+}
+
+variable "sftp_host_name" {
+  description = "SFTP host name secret"
+  type        = string
+}

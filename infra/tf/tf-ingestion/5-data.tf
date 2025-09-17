@@ -159,10 +159,25 @@ data "archive_file" "opensearch_test" {
 resource "aws_lambda_layer_version" "document_extraction_layer" {
   filename            = "${path.module}/lambdas/document_extraction_layer.zip" # Path to your layer zip file
   layer_name          = "document-extraction-layer"
-  compatible_runtimes = ["python3.12"]
-  description         = "Dependencies for document extraction Lambda 2.3"
+  description         = "Dependencies for document extraction Lambda 3.5"
 }
 
+resource "null_resource" "copy_sftp_sync_lambda" {
+  triggers = {
+    always_run = timestamp()
+  }
+  provisioner "local-exec" {
+    command = <<EOT
+      rsync -a ../../../ingestion/sftp-sync/sftp_sync_lambda.py ${path.module}/lambdas/sftp_sync_lambda/
+    EOT
+  }
+}
+data "archive_file" "sftp_sync_lambda" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/sftp_sync_lambda"
+  output_path = "${path.module}/lambdas/sftp_sync_lambda.zip"
+  depends_on  = [null_resource.copy_sftp_sync_lambda]
+}
 
 # resource "aws_lambda_layer_version" "document_extraction_layer" {
 #   filename            = "${path.module}/lambdas/document_extraction_layer1.zip" # Path to your layer zip file

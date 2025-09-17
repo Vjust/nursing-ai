@@ -1,7 +1,7 @@
 import boto3
 import json
 from typing import List, Dict, Any
-import sentencepiece as spm
+import tiktoken
 from dataclasses import dataclass
 
 @dataclass
@@ -20,7 +20,7 @@ class TextChunkerEmbedder:
         model_id: str = 'amazon.titan-embed-text-v1',
         chunk_size: int = 1000,
         chunk_overlap: int = 200,
-        sp_model_path: str = './spiece.model'  # Path to your SentencePiece model
+        encoding_name: str = 'cl100k_base'  # OpenAI's encoding for text-embedding models
     ):
         """
         Initialize the text chunker and embedder.
@@ -42,14 +42,14 @@ class TextChunkerEmbedder:
 
         # Initialize tokenizer
         try:
-            self.sp = spm.SentencePieceProcessor(model_file=sp_model_path)
+            self.encoding = tiktoken.get_encoding(encoding_name)
         except Exception as e:
-            print(f"Warning: Could not load SentencePiece model from {sp_model_path}: {e}")
-            self.sp = None
+            print(f"Warning: Could not load encoding {encoding_name}, using fallback")
+            self.encoding = tiktoken.get_encoding('cl100k_base')
 
     def count_tokens(self, text: str) -> int:
-        """Count tokens in text using SentencePiece"""
-        return len(self.sp.encode(text, out_type=int))
+        """Count tokens in text using the tokenizer"""
+        return len(self.encoding.encode(text))
 
     def chunk_text(self, text: str) -> List[TextChunk]:
         """
@@ -127,13 +127,13 @@ class TextChunkerEmbedder:
         return [s.strip() for s in sentences if s.strip()]
 
     def _get_overlap_text(self, text: str, max_overlap_tokens: int) -> str:
-        """Get the last portion of text up to max_overlap_tokens using SentencePiece"""
-        tokens = self.sp.encode(text, out_type=int)
+        """Get the last portion of text up to max_overlap_tokens"""
+        tokens = self.encoding.encode(text)
         if len(tokens) <= max_overlap_tokens:
             return text
-        overlap_tokens = tokens[-max_overlap_tokens:]
-        return self.sp.decode(overlap_tokens)
 
+        overlap_tokens = tokens[-max_overlap_tokens:]
+        return self.encoding.decode(overlap_tokens)
 
     def generate_embeddings(self, chunks: List[TextChunk]) -> List[Dict[str, Any]]:
         """

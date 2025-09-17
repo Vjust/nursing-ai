@@ -20,7 +20,6 @@ class TextChunkerEmbedder:
         model_id: str = 'amazon.titan-embed-text-v1',
         chunk_size: int = 1000,
         chunk_overlap: int = 200,
-        sp
         encoding_name: str = 'cl100k_base'  # OpenAI's encoding for text-embedding models
     ):
         """

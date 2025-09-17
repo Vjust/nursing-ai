@@ -53,3 +53,4 @@ tmp**/*
 
 
 */Nursing_Policy_Assistant/infra/tf/tf-ingestion/lambdas/document_extraction_layer
+infra/tf/tf-ingestion/del_s3_personal.sh

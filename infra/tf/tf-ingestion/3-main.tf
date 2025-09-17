@@ -235,7 +235,9 @@ resource "aws_iam_role_policy" "lambda_extra_perms" {
           "dynamodb:Query",
           "dynamodb:GetItem",
           "dynamodb:UpdateItem",
-          "dynamodb:DeleteItem"
+          "dynamodb:DeleteItem",
+          "s3:GetObject",
+          "s3:ListBucket"
         ],
         Resource = [aws_dynamodb_table.ingestion_log.arn,
           aws_dynamodb_table.embedding_table.arn
@@ -328,6 +330,7 @@ resource "aws_lambda_function" "document_extraction" {
   environment {
     variables = {
       LOG_LEVEL           = "INFO"
+      S3_BUCKET_NAME      = aws_s3_bucket.pdf_in.bucket
       DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
     }
   }
@@ -374,4 +377,23 @@ resource "aws_lambda_function" "opensearch_upload" {
     security_group_ids = var.sg_id_list
   }
 
+}
+
+resource "aws_lambda_function" "sftp_sync_lambda" {
+  filename         = data.archive_file.sftp_sync_lambda.output_path
+  function_name    = "${local.name}-sftp_sync-lambda"
+  role             = aws_iam_role.lambda_exec.arn
+  handler          = "sftp_sync_lambda.lambda_handler"
+  runtime          = "python3.12"
+  timeout          = 60
+  source_code_hash = data.archive_file.sftp_sync_lambda.output_base64sha256
+
+  environment {
+    variables = {
+      LOG_LEVEL           = "INFO"
+      SFTP_PRIVATE_KEY    = var.sftp_private_key
+      SFTP_USERNAME       = var.sftp_username
+      SFTP_HOST_NAME      = var.sftp_host_name
+    }
+  }
 }
