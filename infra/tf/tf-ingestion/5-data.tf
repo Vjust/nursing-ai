@@ -23,6 +23,8 @@ resource "null_resource" "copy_document_extraction" {
     command = <<EOT
       rsync -a ../../../ingestion/stepfunction/src/document_extraction.py ${path.module}/lambdas/document_extraction/
       rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/document_extraction/
+      rsync -a ../../../ingestion/stepfunction/src/text_chunk_embedder.py ${path.module}/lambdas/document_extraction/
+      rsync -a ../../../ingestion/stepfunction/src/spiece.model ${path.module}/lambdas/document_extraction/
     EOT
   }
 }
@@ -152,18 +154,13 @@ data "archive_file" "opensearch_test" {
   depends_on  = [null_resource.copy_opensearch_test]
 }
 
-# data "archive_file" "document_extraction_layer" {
-#   type        = "zip"
-#   source_dir  = "${path.module}/lambdas/document_extraction_layer"
-#   output_path = "${path.module}/lambdas/document_extraction_layer.zip"
-#   depends_on  = [null_resource.copy_document_extraction]
-# }
+
 
 resource "aws_lambda_layer_version" "document_extraction_layer" {
   filename            = "${path.module}/lambdas/document_extraction_layer.zip" # Path to your layer zip file
   layer_name          = "document-extraction-layer"
   compatible_runtimes = ["python3.12"]
-  description         = "Dependencies for document extraction Lambda"
+  description         = "Dependencies for document extraction Lambda 2.3"
 }
 
 

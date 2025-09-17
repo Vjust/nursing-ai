@@ -295,6 +295,7 @@ resource "aws_lambda_function" "s3_download" {
       DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
     }
   }
+
 }
 
 
@@ -374,4 +375,3 @@ resource "aws_lambda_function" "opensearch_upload" {
   }
 
 }
-
