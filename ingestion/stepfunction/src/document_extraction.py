@@ -2,10 +2,13 @@
 Text Extraction Lambda Function
 Extracts text from various file types with semantic and syntactic chunking
 """
+from datetime import datetime
 import json
 import logging
 from typing import Dict, Any, List
 import boto3
+import uuid
+
 from utils import (
     get_environment_variables,
     log_to_dynamodb,
@@ -17,6 +20,11 @@ from text_chunk_embedder import TextChunkerEmbedder
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+dynamodb = boto3.resource('dynamodb')
+#get the embedding table name from environment variables
+env_vars = get_environment_variables()
+table_name = env_vars.get('EMBEDDING_TABLE_NAME', '')
+embeddings_table = dynamodb.Table(table_name)
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -88,16 +96,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
                 result_chunk_embeddings = processor.process_text(extracted_text)
 
-                # Create chunks
-                # chunks = extract_chunks(extracted_text, file_key)
-
-                # Add metadata to chunks
-                # = enrich_chunks_with_metadata(chunks, file_data)
-
                 processed_file = {
                     'key': file_key,
                     'checksum': checksum,
-                    'original_text': extracted_text,
                     'chunks': result_chunk_embeddings,
                     'metadata': {
                         'file_size': file_data.get('size', 0),
@@ -109,6 +110,12 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
                 processed_files.append(processed_file)
 
+                # Embed each chunk to DynamoDB
+
+                for chunk in result_chunk_embeddings:
+                    embed_to_dynamodb(file_key, chunk)
+
+                logger.info(f"Stored {len(result_chunk_embeddings)} chunks for {file_key} to DynamoDB")
                 # Log successful extraction
                 log_to_dynamodb(
                     env_vars['DYNAMODB_TABLE_NAME'],
@@ -168,27 +175,6 @@ def extract_content_from_s3(file_key: str) -> bytes:
     except Exception as e:
         logger.error(f"Error fetching {file_key} from S3: {str(e)}")
         raise
-
-def extract_chunks(text: str, file_key: str, max_chunk_size: int = 1000, overlap: int = 200) -> List[str]:
-    """Chunk text into smaller pieces with overlap"""
-    try:
-        chunks = []
-        start = 0
-        text_length = len(text)
-
-        while start < text_length:
-            end = min(start + max_chunk_size, text_length)
-            chunk = text[start:end]
-            chunks.append(chunk)
-            if end == text_length:
-                break
-            start += max_chunk_size - overlap
-
-        return chunks
-    except Exception as e:
-        logger.error(f"Error chunking text from {file_key}: {str(e)}")
-        return []
-
 
 def extract_text_from_pdf(file_content: bytes) -> str:
     """Extract text from PDF file content with OCR fallback"""
@@ -333,3 +319,20 @@ def extract_text_from_file(file_content: bytes, file_type: str, file_key: str) -
     except Exception as e:
         logger.error(f"Error extracting text from {file_key}: {str(e)}")
         return ""
+
+# a temporary store
+def embed_to_dynamodb(file_key, chunk: Dict[str, Any]) -> None:
+    """Store text chunk embeddings to DynamoDB table"""
+    try:
+        item = {
+            'embedding_id': str(uuid.uuid4()),
+            'chunk_id': chunk['chunk_id'],
+            'file_key': file_key,
+            'text_chunk': chunk['text'],
+            'embedding': json.dumps(chunk['embedding']),
+            'timestamp': datetime.now().isoformat()
+        }
+        embeddings_table.put_item(Item=item)
+
+    except Exception as e:
+        logger.error(f"Failed to store embedding to DynamoDB: {str(e)}")
