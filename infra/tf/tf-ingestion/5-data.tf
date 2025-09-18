@@ -24,7 +24,6 @@ resource "null_resource" "copy_document_extraction" {
       rsync -a ../../../ingestion/stepfunction/src/document_extraction.py ${path.module}/lambdas/document_extraction/
       rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/document_extraction/
       rsync -a ../../../ingestion/stepfunction/src/text_chunk_embedder.py ${path.module}/lambdas/document_extraction/
-      rsync -a ../../../ingestion/stepfunction/src/spiece.model ${path.module}/lambdas/document_extraction/
     EOT
   }
 }
@@ -157,10 +156,17 @@ data "archive_file" "opensearch_test" {
 
 
 resource "aws_lambda_layer_version" "document_extraction_layer" {
-  filename            = "${path.module}/lambdas/document_extraction_layer.zip" # Path to your layer zip file
-  layer_name          = "document-extraction-layer"
-  description         = "Dependencies for document extraction Lambda 3.5"
+  filename    = "${path.module}/lambdas/document_extraction_layer.zip" # Path to your layer zip file
+  layer_name  = "document-extraction-layer"
+  description = "Dependencies for document extraction Lambda 3.5"
 }
+
+resource "aws_lambda_layer_version" "utils_lib_layer" {
+  filename    = "${path.module}/lambdas/utils_lib_layer.zip" # Path to your layer zip file
+  layer_name  = "utils-lib-layer"
+  description = "Dependencies for utils library Lambda 1.1"
+}
+
 
 resource "null_resource" "copy_sftp_sync_lambda" {
   triggers = {

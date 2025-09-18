@@ -379,6 +379,7 @@ resource "aws_lambda_function" "opensearch_upload" {
 
 }
 
+
 resource "aws_lambda_function" "sftp_sync_lambda" {
   filename         = data.archive_file.sftp_sync_lambda.output_path
   function_name    = "${local.name}-sftp_sync-lambda"
@@ -390,10 +391,54 @@ resource "aws_lambda_function" "sftp_sync_lambda" {
 
   environment {
     variables = {
-      LOG_LEVEL           = "INFO"
-      SFTP_PRIVATE_KEY    = var.sftp_private_key
-      SFTP_USERNAME       = var.sftp_username
-      SFTP_HOST_NAME      = var.sftp_host_name
+      LOG_LEVEL        = "INFO"
+      SFTP_PRIVATE_KEY = var.sftp_private_key
+      SFTP_USERNAME    = var.sftp_username
+      SFTP_HOST_NAME   = var.sftp_host_name
     }
   }
 }
+
+
+
+resource "aws_lambda_function" "opensearch_test" {
+  filename         = data.archive_file.opensearch_test.output_path
+  function_name    = "${local.name}-opensearch-test"
+  role             = aws_iam_role.lambda_exec.arn
+  handler          = "opensearch_test.lambda_handler"
+  runtime          = "python3.12"
+  timeout          = 60
+  source_code_hash = data.archive_file.opensearch_test.output_base64sha256
+
+  environment {
+    variables = {
+      LOG_LEVEL = "INFO"
+    }
+  }
+
+  vpc_config {
+    subnet_ids         = var.private_subnet_ids
+    security_group_ids = var.sg_id_list
+  }
+
+  layers = [aws_lambda_layer_version.utils_lib_layer.arn]
+
+
+}
+# {
+#   "Version": "2012-10-17",
+#   "Statement": [
+#     {
+#       "Effect": "Allow",
+#       "Principal": { "AWS": "arn:aws:iam::<account-id>:role/your-lambda-role" },
+#       "Action": "es:*",
+#       "Resource": "arn:aws:es:us-east-1:<account-id>:domain/your-domain/*"
+#     },
+#     {
+#       "Effect": "Allow",
+#       "Principal": { "AWS": "arn:aws:iam::<account-id>:role/your-webapp-role" },
+#       "Action": "es:*",
+#       "Resource": "arn:aws:es:us-east-1:<account-id>:domain/your-domain/*"
+#     }
+#   ]
+# }
