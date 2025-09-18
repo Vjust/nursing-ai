@@ -4,10 +4,80 @@ from opensearchpy import OpenSearch, RequestsHttpConnection
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 import logging
 import urllib.parse
+import numpy as np
+
 
 # Configure logging
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
+    """
+    Create and return an OpenSearch client
+    """
+    credentials = boto3.Session().get_credentials().get_frozen_credentials()
+    host = urllib.parse.urlparse(endpoint).hostname
+    logger.info(f"Creating OpenSearch client for host: {host}")
+
+    awsauth = AWSRequestsAuth(
+        aws_access_key=credentials.access_key,
+        aws_secret_access_key=credentials.secret_key,
+        aws_token=credentials.token,
+        aws_host=host,
+        aws_region=region,
+        aws_service='es'
+    )
+
+    client = OpenSearch(
+        hosts=[{'host': host, 'port': 443}],
+        http_auth=awsauth,
+        use_ssl=True,
+        verify_certs=True,
+        connection_class=RequestsHttpConnection,
+        timeout=30,
+        max_retries=2,
+        retry_on_timeout=True
+    )
+
+    return client
+
+def opensearch_create_index(client: OpenSearch, index_name: str):
+    """
+    Create an OpenSearch index with the given mapping
+    """
+
+    index_mapping = {
+            "settings": {
+                "number_of_shards": 1,
+                "number_of_replicas": 1
+            },
+            "mappings": {
+                "properties": {
+                    "id": {"type": "keyword"},
+                    "title": {"type": "text"},
+                    "content": {"type": "text"},
+                    "category": {"type": "keyword"},
+                    "timestamp": {"type": "date"},
+                    "metadata": {"type": "object"},
+                    "embedding": {
+                        "type": "dense_vector",
+                        "dims": 1536  # Set this to the dimension of your embeddings
+                    }
+                }
+            }
+        }
+
+    if not client.indices.exists(index=index_name):
+        response = client.indices.create(
+            index=index_name,
+            body=index_mapping
+        )
+        logger.info(f"Index created: {response}")
+        return response
+    else:
+        logger.info(f"Index {index_name} already exists")
+        return None
+
 
 def lambda_handler(event, context):
     """
@@ -15,7 +85,7 @@ def lambda_handler(event, context):
     """
 
     # Configuration - replace with your actual values
-    OPENSEARCH_ENDPOINT = "https://vpc-nursing-ai-3-6lnussxcxgfj632ntkx3mun3ha.us-east-1.es.amazonaws.com"
+    OPENSEARCH_ENDPOINT = "https://vpc-nursing-ai-dev-r4kuoie2ndedvnghm4hjoneppu.us-east-1.es.amazonaws.com"
     REGION = "us-east-1"  # Replace with your region
     INDEX_NAME = "nursing-ai-index"
 
@@ -25,43 +95,7 @@ def lambda_handler(event, context):
         # awsauth = AWSRequestsAuth(credentials, REGION, 'es')
 
         # # Create OpenSearch client
-        # client = OpenSearch(
-        #     hosts=[{'host': OPENSEARCH_ENDPOINT, 'port': 443}],
-        #     http_auth=awsauth,
-        #     use_ssl=True,
-        #     verify_certs=True,
-        #     connection_class=RequestsHttpConnection,
-        #     timeout=60,
-        #     max_retries=10,
-        #     retry_on_timeout=True
-        # )
-
-
-        credentials = boto3.Session().get_credentials().get_frozen_credentials()
-        host = urllib.parse.urlparse(OPENSEARCH_ENDPOINT).hostname
-        logger.info(f"Starting connection to OpenSearch cluster: {host}")
-
-        awsauth = AWSRequestsAuth(
-                aws_access_key=credentials.access_key,
-                aws_secret_access_key=credentials.secret_key,
-                aws_token=credentials.token,
-                aws_host=host,
-                aws_region=REGION,
-                aws_service='es'
-            )
-
-        logger.info(f"Got auth object {awsauth}")
-
-        client = OpenSearch(
-            hosts=[{'host': host, 'port': 443}],
-            http_auth=awsauth,
-            use_ssl=True,
-            verify_certs=True,
-            connection_class=RequestsHttpConnection,
-            timeout=30,
-            max_retries=2,
-            retry_on_timeout=True
-        )
+        client = get_opensearch_client(OPENSEARCH_ENDPOINT, REGION)
 
 
         # Test connection
@@ -70,29 +104,7 @@ def lambda_handler(event, context):
 
         # Create index if it doesn't exist
         if not client.indices.exists(index=INDEX_NAME):
-            # Define index mapping
-            index_mapping = {
-                "settings": {
-                    "number_of_shards": 1,
-                    "number_of_replicas": 1
-                },
-                "mappings": {
-                    "properties": {
-                        "id": {"type": "keyword"},
-                        "title": {"type": "text"},
-                        "content": {"type": "text"},
-                        "category": {"type": "keyword"},
-                        "timestamp": {"type": "date"},
-                        "metadata": {"type": "object"}
-                    }
-                }
-            }
-
-            # Create the index
-            response = client.indices.create(
-                index=INDEX_NAME,
-                body=index_mapping
-            )
+            opensearch_create_index(client, INDEX_NAME)
             logger.info(f"Index created: {response}")
         else:
             logger.info(f"Index {INDEX_NAME} already exists")
@@ -108,7 +120,8 @@ def lambda_handler(event, context):
                 "metadata": {
                     "author": "AWS Team",
                     "version": "1.0"
-                }
+                },
+                "embedding": np.random.rand(1536).tolist()  # Example random embedding
             },
             {
                 "id": "doc2",
@@ -119,7 +132,8 @@ def lambda_handler(event, context):
                 "metadata": {
                     "author": "Developer",
                     "version": "1.1"
-                }
+                },
+                "embedding": np.random.rand(1536).tolist()  # Example random embedding
             },
             {
                 "id": "doc3",
@@ -130,7 +144,8 @@ def lambda_handler(event, context):
                 "metadata": {
                     "author": "DevOps Team",
                     "version": "2.0"
-                }
+                },
+                "embedding": np.random.rand(1536).tolist()  # Example random embedding
             }
         ]
 
@@ -194,8 +209,7 @@ def lambda_handler(event, context):
             })
         }
 
-# Additional utility functions
-
+# bulk function
 def bulk_insert_documents(client, index_name, documents):
     """
     Bulk insert multiple documents for better performance

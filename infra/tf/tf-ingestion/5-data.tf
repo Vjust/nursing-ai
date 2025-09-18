@@ -164,7 +164,7 @@ resource "aws_lambda_layer_version" "document_extraction_layer" {
 resource "aws_lambda_layer_version" "utils_lib_layer" {
   filename    = "${path.module}/lambdas/utils_lib_layer.zip" # Path to your layer zip file
   layer_name  = "utils-lib-layer"
-  description = "Dependencies for utils library Lambda 1.1"
+  description = "Dependencies for utils library Lambda 1.2"
 }
 
 

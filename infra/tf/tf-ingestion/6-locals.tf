@@ -4,5 +4,5 @@ resource "random_id" "suffix" {
 
 locals {
   name              = "${var.project_name}-${random_id.suffix.hex}"
-  input_bucket_name = "nursing-ai-dev-input-002-vj"
+  input_bucket_name = "nursing-ai-dev-input-002"
 }
