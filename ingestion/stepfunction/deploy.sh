@@ -143,12 +143,12 @@ FUNCTIONS=(
 
 for func_config in "${FUNCTIONS[@]}"; do
     IFS=':' read -r func_name handler <<< "$func_config"
-    
+
     echo -e "${YELLOW}Creating function: $func_name${NC}"
-    
+
     # Create deployment package
     zip -r ${func_name}.zip src/ -x "*.pyc" "__pycache__/*"
-    
+
     # Create or update Lambda function
     aws lambda create-function \
         --function-name $func_name \
@@ -167,7 +167,7 @@ for func_config in "${FUNCTIONS[@]}"; do
     aws lambda update-function-code \
         --function-name $func_name \
         --zip-file fileb://${func_name}.zip
-    
+
     # Clean up zip file
     rm ${func_name}.zip
 done

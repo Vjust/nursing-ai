@@ -117,7 +117,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         logger.info(f"~~~~~~~~~~~ Before return 200. Duplicate check completed: {len(unique_files)} unique, {len(duplicate_files)} duplicates")
 
-        return create_response(200, 
+        return create_response(200,
             json.dumps({
             'status': 'success',
             'message': f'Found {len(unique_files)} unique files and {len(duplicate_files)} duplicates',
