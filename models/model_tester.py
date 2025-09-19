@@ -203,7 +203,7 @@ def main():
     target_models = ['gpt-oss-120b', 'gpt-oss-20b']
 
     # You can test different regions where Bedrock is available
-    regions_to_test = ['us-east-1']
+    regions_to_test = ['us-east-1', 'us-west-2', 'eu-west-1']
 
     for region in regions_to_test:
         print(f"\n{'='*60}")

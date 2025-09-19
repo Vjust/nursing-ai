@@ -1,204 +1,152 @@
+import asyncio
+import json
 import logging
 import os
+import warnings
+from datetime import datetime, timezone
 
-import boto3
-import uvicorn
-from botocore.config import Config
-from fastapi.middleware.cors import CORSMiddleware
-from get_rag import RAGCollection
+from dotenv import load_dotenv
+from src.services.rag_service import RAGService
 
 from fastapi import FastAPI, HTTPException, Request
-from ingestion import IngestionService
+from fastapi.middleware.cors import CORSMiddleware
 
+warnings.filterwarnings("ignore", category=FutureWarning)
 # Configure logging
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
+# Load environment variables
+load_dotenv()
 
-class WeaviateAPI:
+
+class OpenSearchAPI(FastAPI):
     def __init__(self):
-        self.app = FastAPI(title="Weaviate RAG API", version="1.0.0")
-        self.origins = ["http://localhost:3000"]
-        self.setup_cors()
-        self.setup_routes()
-        self.setup_events()
+        super().__init__(
+            title="RAG System API",
+            description="RAG system with AWS OpenSearch and S3",
+            version="1.0.0",
+        )
 
-    def setup_events(self):
-        @self.app.on_event("startup")
-        async def startup_event():
-            logging.info("WeaviateAPI starting up...")
-
-        @self.app.on_event("shutdown")
-        async def shutdown_event():
-            logging.info("WeaviateAPI shutting down...")
-
-    def setup_cors(self):
-        self.app.add_middleware(
+        # CORS middleware - more permissive for development
+        self.add_middleware(
             CORSMiddleware,
-            allow_origins=self.origins,
+            allow_origins=["*"],  # Allow all origins for development
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
         )
 
-    def myfunc_get_s3_url(self, bucket_name, file_name):
-        """
-        Generates a pre-signed URL for an S3 object and returns it.
+        # Initialize services
+        self.rag_service = RAGService(self.opensearch_service)
 
-        Args:
-            bucket_name (str): The name of the S3 bucket.
-            file_name (str): The name of the file in the S3 bucket.
+        # Register event handlers and routes
+        self.add_event_handler("startup", self.startup_event)
+        self.add_event_handler("shutdown", self.shutdown_event)
+        self.add_api_route("/", self.root, methods=["GET"])
+        self.add_api_route("/health", self.health_check, methods=["GET"])
+        self.add_api_route("/chat", self.generate_response, methods=["POST"])
 
-        Returns:
-            dict: A dictionary containing the pre-signed URL.
-        """
-        # Configure your S3 bucket details
-        AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-
-        # Configure the boto3 client with retry settings
-        config = Config(
-            retries={"max_attempts": 10, "mode": "standard"},
-        )
-
-        s3_client = boto3.client("s3", region_name=AWS_REGION, config=config)
-
+    async def startup_event(self):
+        """Initialize services on startup"""
         try:
-            # Generate a pre-signed URL
-            presigned_url = s3_client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": bucket_name, "Key": file_name},
-                ExpiresIn=3600,  # URL expires in 1 hour
-            )
-            return {"url": presigned_url}
-
+            await self.opensearch_service.initialize_index()
+            print("✅ OpenSearch index initialized successfully")
         except Exception as e:
-            logging.error(f"Error generating pre-signed URL: {e}")
-            raise HTTPException(
-                status_code=500, detail=f"Error generating pre-signed URL: {e}"
-            )
+            print(f"❌ Error initializing OpenSearch: {e}")
 
-    def setup_routes(self):
-        @self.app.get("/health")
-        async def health_check():
-            logging.info("Health check endpoint was called")
-            return {"status": "ok"}
+    async def shutdown_event(self):
+        """Shutdown services on shutdown"""
+        try:
+            await self.opensearch_service.clear_index()
+            print("✅ OpenSearch index cleared successfully")
+        except Exception as e:
+            print(f"❌ Error clearing OpenSearch index: {e}")
 
-        @self.app.post("/ingestion")
-        async def ingestion(request: Request):
-            try:
-                data = await request.json()
-                bucket_name = data.get("bucketName")
-                download_path = data.get("downloadPath", "./pdfs")
-                if not bucket_name:
-                    bucket_name = os.getenv("DEFAULT_BUCKET_NAME", "grady-sample-docs")
-                    logging.info(f"Using default bucket name: {bucket_name}")
+    async def root(self):
+        """Health check endpoint"""
+        return {"message": "RAG System API is running", "status": "healthy"}
 
-                if not download_path:
-                    download_path = "./temp_pdfs"
-                    logging.info(f"Using default download path: {download_path}")
+    async def health_check(self):
+        """Comprehensive health check"""
+        try:
+            # Check S3 connectivity
+            s3_healthy = await self.s3_service.health_check()
+            # Check OpenSearch connectivity
+            return {
+                "services": {"s3": "healthy" if s3_healthy else "unhealthy"},
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        except Exception as e:
+            return {
+                "status": "unhealthy",
+                "error": str(e),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
 
-                ingestion_service = IngestionService(
-                    bucket_name=bucket_name, download_path=download_path
-                )
-                ingestion_service.process_pdfs()
-                logging.info("S3 bucket ingestion process completed successfully")
-                return {"message": "Process completed successfully"}
-            except Exception as e:
-                logging.error(f"Error in ingestion endpoint: {e}")
+    async def generate_response(self, request: Request):
+        """Generate response using RAG system with timeout handling"""
+        try:
+            # Validate request data
+            data = await request.json()
+            question = data.get("question")
+
+            if not question or not question.strip():
                 raise HTTPException(
-                    status_code=500, detail=f"Error during ingestion: {str(e)}"
+                    status_code=400, detail="Question is required and cannot be empty"
                 )
 
-        @self.app.get("/get_rag")
-        async def get_rag(request: Request):
-            query = request.query_params.get("prompt")
-            if not query:
-                logging.error("Query is missing in the request")
-                raise HTTPException(status_code=400, detail="Query is required")
+            # Set timeout for RAG processing
+            timeout_seconds = int(os.getenv("RAG_TIMEOUT", 30))
 
-            query_rag = None
             try:
-                # Initialize the Weaviate client
-                query_rag = RAGCollection()
-                response = await query_rag.get_rag_data(prompt=query)
+                # Process with timeout
+                response = await asyncio.wait_for(
+                    self.rag_service.answer_with_sources(question),
+                    timeout=timeout_seconds,
+                )
+
                 if not response:
-                    logging.error("No data found in the collection")
                     raise HTTPException(
-                        status_code=404, detail="No data found in the collection"
+                        status_code=500, detail="Empty response from RAG service"
                     )
-                logging.info("Query executed successfully with response")
-                return response
-            except HTTPException:
-                # Re-raise HTTP exceptions as they are already properly formatted
-                raise
-            except Exception as e:
-                logging.error(f"Error in get_rag endpoint: {e}")
-                raise HTTPException(
-                    status_code=500, detail=f"Internal server error: {str(e)}"
-                )
-            finally:
-                # Ensure RAGCollection is properly closed
-                if query_rag:
-                    query_rag.close()
 
-        @self.app.get("/view-pdf/{bucket_name}/{file_name}")
-        async def view_pdf(bucket_name: str, file_name: str):
-            """
-            Generates a pre-signed URL for an S3 object and returns it.
+                return {
+                    "status": "success",
+                    "question": question,
+                    "response": response,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "processing_time": "under_30s",
+                    "model": "rag-system",
+                }
 
-            Args:
-                bucket_name (str): The name of the S3 bucket.
-                file_name (str): The name of the file in the S3 bucket.
-
-            Returns:
-                dict: A dictionary containing the pre-signed URL.
-            """
-            # Validate inputs
-            if not bucket_name or not bucket_name.strip():
-                raise HTTPException(status_code=400, detail="Bucket name is required")
-
-            if not file_name or not file_name.strip():
-                raise HTTPException(status_code=400, detail="File name is required")
-
-            # Configure your S3 bucket details
-            AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-
-            # Configure the boto3 client with retry settings
-            config = Config(
-                retries={"max_attempts": 10, "mode": "standard"},
-            )
-
-            s3_client = boto3.client("s3", region_name=AWS_REGION, config=config)
-
-            try:
-                # Generate a pre-signed URL for the actual file
-                presigned_url = s3_client.generate_presigned_url(
-                    "get_object",
-                    Params={"Bucket": bucket_name, "Key": file_name},
-                    ExpiresIn=3600,  # URL expires in 1 hour
-                )
-                return {"url": presigned_url}
-
-            except Exception as e:
-                logging.error(
-                    f"Error generating pre-signed URL {bucket_name}/{file_name}: {e}"
+            except asyncio.TimeoutError:
+                logging.warning(
+                    f"RAG processing timeout for question: {question[:100]}..."
                 )
                 raise HTTPException(
-                    status_code=500, detail=f"Error generating pre-signed URL: {e}"
+                    status_code=408,
+                    detail="Request timeout - RAG processing took too long",
                 )
 
-    def run(self):
-        uvicorn.run(self.app, host="0.0.0.0", port=8000)
+        except HTTPException:
+            raise
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="Invalid JSON format")
+        except Exception as e:
+            logging.error(f"Unexpected error: {e}")
+            raise HTTPException(status_code=500, detail="Internal server error")
 
-    def shutdown(self):
-        """Cleanup resources on shutdown"""
-        logging.info("Shutting down WeaviateAPI...")
+
+# Create the app instance at module level
+app = OpenSearchAPI()
 
 
-# Expose the app instance at the module level
-api_instance = WeaviateAPI()
-app = api_instance.app
-
-if __name__ == "__main__":
-    api_instance.run()
+@app.middleware("http")
+async def add_cors_header(request, call_next):
+    response = await call_next(request)
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "*"
+    return response
