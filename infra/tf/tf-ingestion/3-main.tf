@@ -318,24 +318,7 @@ resource "aws_lambda_function" "duplicate_check" {
   }
 }
 
-resource "aws_lambda_function" "document_extraction" {
-  filename      = data.archive_file.document_extraction.output_path
-  function_name = "${local.name}-document-extraction"
-  role          = aws_iam_role.lambda_exec.arn
-  handler       = "document_extraction.lambda_handler"
-  runtime       = "python3.12"
-  timeout       = 300
 
-  source_code_hash = data.archive_file.document_extraction.output_base64sha256
-  environment {
-    variables = {
-      LOG_LEVEL           = "INFO"
-      S3_BUCKET_NAME      = aws_s3_bucket.pdf_in.bucket
-      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
-    }
-  }
-  layers = [aws_lambda_layer_version.document_extraction_layer.arn]
-}
 
 resource "aws_lambda_function" "dynamodb_logger" {
   filename         = data.archive_file.dynamodb_logger.output_path
@@ -425,20 +408,23 @@ resource "aws_lambda_function" "opensearch_test" {
 
 
 }
-# {
-#   "Version": "2012-10-17",
-#   "Statement": [
-#     {
-#       "Effect": "Allow",
-#       "Principal": { "AWS": "arn:aws:iam::<account-id>:role/your-lambda-role" },
-#       "Action": "es:*",
-#       "Resource": "arn:aws:es:us-east-1:<account-id>:domain/your-domain/*"
-#     },
-#     {
-#       "Effect": "Allow",
-#       "Principal": { "AWS": "arn:aws:iam::<account-id>:role/your-webapp-role" },
-#       "Action": "es:*",
-#       "Resource": "arn:aws:es:us-east-1:<account-id>:domain/your-domain/*"
-#     }
-#   ]
-# }
+
+resource "aws_lambda_function" "document_extraction" {
+  filename      = data.archive_file.document_extraction.output_path
+  function_name = "${local.name}-document-extraction"
+  role          = aws_iam_role.lambda_exec.arn
+  handler       = "document_extraction.lambda_handler"
+  runtime       = "python3.12"
+  timeout       = 300
+
+  source_code_hash = data.archive_file.document_extraction.output_base64sha256
+  environment {
+    variables = {
+      LOG_LEVEL           = "INFO"
+      S3_BUCKET_NAME      = aws_s3_bucket.pdf_in.bucket
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+    }
+  }
+  layers = [aws_lambda_layer_version.document_extraction_layer.arn,
+  aws_lambda_layer_version.utils_lib_layer.arn]
+}

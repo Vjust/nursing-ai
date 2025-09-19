@@ -59,35 +59,7 @@ def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
         logger.error(f"Failed to create OpenSearch client: {str(e)}")
         raise e
 
-def xxxxget_opensearch_client(endpoint: str, region: str) -> OpenSearch:
-    """
-    Create and return an OpenSearch client
-    """
-    credentials = boto3.Session().get_credentials().get_frozen_credentials()
-    host = urllib.parse.urlparse(endpoint).hostname
-    logger.info(f"Creating OpenSearch client for host: {host}")
 
-    awsauth = AWSRequestsAuth(
-        aws_access_key=credentials.access_key,
-        aws_secret_access_key=credentials.secret_key,
-        aws_token=credentials.token,
-        aws_host=host,
-        aws_region=region,
-        aws_service='es'
-    )
-
-    client = OpenSearch(
-        hosts=[{'host': host, 'port': 443}],
-        http_auth=awsauth,
-        use_ssl=True,
-        verify_certs=True,
-        connection_class=RequestsHttpConnection,
-        timeout=30,
-        max_retries=2,
-        retry_on_timeout=True
-    )
-
-    return client
 
 
 def opensearch_create_index(client: OpenSearch, index_name: str):
@@ -141,45 +113,6 @@ def opensearch_create_index(client: OpenSearch, index_name: str):
     except Exception as e:
         logger.error(f"Error creating index '{index_name}': {str(e)}")
         raise e
-
-def xxxxopensearch_create_index(client: OpenSearch, index_name: str):
-    """
-    Create an OpenSearch index with the given mapping
-    """
-
-
-
-    index_mapping = {
-            "settings": {
-                "number_of_shards": 1,
-                "number_of_replicas": 1
-            },
-            "mappings": {
-                "properties": {
-                    "id": {"type": "keyword"},
-                    "title": {"type": "text"},
-                    "content": {"type": "text"},
-                    "category": {"type": "keyword"},
-                    "timestamp": {"type": "date"},
-                    "metadata": {"type": "object"},
-                    "embedding": {
-                        "type": "dense_vector",
-                        "dims": 1536  # Set this to the dimension of your embeddings
-                    }
-                }
-            }
-        }
-
-    if not client.indices.exists(index=index_name):
-        response = client.indices.create(
-            index=index_name,
-            body=index_mapping
-        )
-        logger.info(f"Index created: {response}")
-        return response
-    else:
-        logger.info(f"Index {index_name} already exists")
-        return None
 
 
 def lambda_handler(event, context):

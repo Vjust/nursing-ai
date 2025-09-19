@@ -21,7 +21,7 @@ class BedrockModelTester:
             # Initialize Bedrock clients
             self.bedrock_client = boto3.client('bedrock', region_name=region_name)
             self.bedrock_runtime = boto3.client('bedrock-runtime', region_name=region_name)
-            logger.info(f"Bedrock clients initialized for region: {region_name}")
+            logger.info(f"Bedrock connected. Bedrock clients initialized for region: {region_name}")
         except NoCredentialsError:
             logger.error("AWS credentials not found. Please configure your credentials.")
             raise
@@ -203,7 +203,7 @@ def main():
     target_models = ['gpt-oss-120b', 'gpt-oss-20b']
 
     # You can test different regions where Bedrock is available
-    regions_to_test = ['us-east-1', 'us-west-2', 'eu-west-1']
+    regions_to_test = ['us-east-1']
 
     for region in regions_to_test:
         print(f"\n{'='*60}")
