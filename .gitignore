@@ -9,6 +9,8 @@ id*.pub
 .terraform.lock.hcl
 
 # Terraform variable files
+terraform.tfvars*
+terraform*.*
 *.tfvars
 *.tfvars.json
 .env
