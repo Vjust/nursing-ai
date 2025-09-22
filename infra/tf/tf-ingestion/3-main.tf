@@ -16,6 +16,29 @@ resource "aws_s3_bucket_public_access_block" "pdf_in" {
   restrict_public_buckets = true
 }
 
+resource "aws_s3_bucket_policy" "pdf_in_policy" {
+  bucket = aws_s3_bucket.pdf_in.id
+  policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Effect = "Allow",
+        Principal = {"AWS": "arn:aws:iam::062025572888:root"},
+        Action = [
+          "s3:ListBucket",      # List objects in bucket
+          "s3:GetObject",      # View/download objects
+          "s3:PutObject",      # Upload objects
+          "s3:DeleteObject"    # Delete objects
+        ],
+        Resource = [
+          aws_s3_bucket.pdf_in.arn,
+          "${aws_s3_bucket.pdf_in.arn}/*"
+        ]
+      }
+    ]
+  })
+}
+
 # Default encryption
 resource "aws_s3_bucket_server_side_encryption_configuration" "pdf_in" {
   bucket = aws_s3_bucket.pdf_in.id
