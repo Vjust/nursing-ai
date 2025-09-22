@@ -8,6 +8,10 @@ import logging
 from typing import Dict, Any, List
 import boto3
 import uuid
+from opensearchpy import OpenSearch, RequestsHttpConnection
+from aws_requests_auth.aws_auth import AWSRequestsAuth
+import urllib.parse
+import numpy as np
 
 from utils import (
     get_environment_variables,
@@ -25,6 +29,8 @@ dynamodb = boto3.resource('dynamodb')
 env_vars = get_environment_variables()
 table_name = env_vars.get('EMBEDDING_TABLE_NAME', '')
 embeddings_table = dynamodb.Table(table_name)
+opensearch_endpoint = env_vars.get('OPENSEARCH_ENDPOINT', '')
+aws_region = env_vars.get('AWS_REGION', 'us-east-1')
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -111,9 +117,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 processed_files.append(processed_file)
 
                 # Embed each chunk to DynamoDB
-
                 for chunk in result_chunk_embeddings:
                     embed_to_dynamodb(file_key, chunk)
+                    insert_into_opensearch(chunk)
 
                 logger.info(f"Stored {len(result_chunk_embeddings)} chunks for {file_key} to DynamoDB")
                 # Log successful extraction
@@ -131,7 +137,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 )
 
                 logger.info(f"Successfully processed {file_key}: {len(result_chunk_embeddings)} chunks")
-
             except Exception as e:
                 logger.error(f"Failed to extract text from {file_key}: {str(e)}")
                 log_to_dynamodb(
@@ -336,3 +341,192 @@ def embed_to_dynamodb(file_key, chunk: Dict[str, Any]) -> None:
 
     except Exception as e:
         logger.error(f"Failed to store embedding to DynamoDB: {str(e)}")
+
+def insert_into_opensearch(chunk: Dict[str, Any]) -> None:
+    """Insert text chunk embeddings into OpenSearch index"""
+    try:
+        # Initialize client
+        OPENSEARCH_ENDPOINT = opensearch_endpoint
+        REGION = aws_region
+
+        client = get_opensearch_client(OPENSEARCH_ENDPOINT, REGION)
+
+        # Create index if it doesn't exist
+        index_name = "vector-documents"
+        opensearch_create_index(client, index_name)
+
+        # Prepare document for indexing
+        document = {
+            'chunk_id': chunk['chunk_id'],
+            'content': chunk['text'],
+            'category': chunk.get('category', 'unknown'),
+            'embedding': chunk['embedding'],
+            "metadata": {"source": "lambda"},
+            'timestamp': datetime.now().isoformat()
+        }
+        # Index the document with vector
+        index_document_with_vector(client, index_name, document)
+
+        logger.info(f"Indexed chunk {chunk['chunk_id']} into OpenSearch")
+
+    except Exception as e:
+        logger.error(f"Failed to insert embedding into OpenSearch: {str(e)}")
+
+def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
+    """
+    Create and return an OpenSearch client with enhanced error handling
+    """
+    try:
+        credentials = boto3.Session().get_credentials()
+        if not credentials:
+            raise ValueError("Unable to retrieve AWS credentials")
+
+        frozen_creds = credentials.get_frozen_credentials()
+        host = urllib.parse.urlparse(endpoint).hostname
+
+        if not host:
+            raise ValueError(f"Invalid endpoint URL: {endpoint}")
+
+        logger.info(f"Creating OpenSearch client for host: {host}")
+
+        awsauth = AWSRequestsAuth(
+            aws_access_key=frozen_creds.access_key,
+            aws_secret_access_key=frozen_creds.secret_key,
+            aws_token=frozen_creds.token,
+            aws_host=host,
+            aws_region=region,
+            aws_service='es'
+        )
+
+        client = OpenSearch(
+            hosts=[{'host': host, 'port': 443}],
+            http_auth=awsauth,
+            use_ssl=True,
+            verify_certs=True,
+            connection_class=RequestsHttpConnection,
+            timeout=30,
+            max_retries=3,
+            retry_on_timeout=True
+        )
+
+        # Test the connection
+        info = client.info()
+        logger.info(f"Connected to OpenSearch cluster: {info['version']['number']}")
+
+        return client
+
+    except Exception as e:
+        logger.error(f"Failed to create OpenSearch client: {str(e)}")
+        raise e
+
+def opensearch_create_index(client: OpenSearch, index_name: str):
+    """
+    Create an OpenSearch index with vector search capabilities
+    """
+    index_mapping = {
+        "settings": {
+            "number_of_shards": 1,
+            "number_of_replicas": 1,
+            "index.knn": True,  # Enable k-NN plugin
+            "index.knn.algo_param.ef_search": 100
+        },
+       "mappings": {
+            "properties": {
+                "id": {"type": "keyword"},
+                "title": {"type": "text"},
+                "content": {"type": "text"},
+                "category": {"type": "keyword"},
+                "timestamp": {"type": "date"},
+                "metadata": {"type": "object"},
+                "embedding": {
+                    "type": "knn_vector",
+                    "dimension": 1536,  # OpenAI embedding size
+                    "method": {
+                        "name": "hnsw",
+                        "space_type": "cosinesimil",  # For text embeddings
+                        "engine": "lucene",  # Required for OpenSearch 3.x
+                        "parameters": {
+                            "ef_construction": 256,
+                            "m": 16
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    try:
+        if not client.indices.exists(index=index_name):
+            response = client.indices.create(
+                index=index_name,
+                body=index_mapping
+            )
+            logger.info(f"Index '{index_name}' created successfully: {response}")
+            return response
+        else:
+            logger.info(f"Index '{index_name}' already exists")
+            return {"acknowledged": True, "exists": True}
+
+    except Exception as e:
+        logger.error(f"Error creating index '{index_name}': {str(e)}")
+        raise e
+
+def vector_search(client: OpenSearch, index_name: str, query_vector: list, size: int = 10):
+    """
+    Perform k-NN vector search
+    """
+    search_body = {
+        "size": size,
+        "query": {
+            "knn": {
+                "embedding": {
+                    "vector": query_vector,
+                    "k": size
+                }
+            }
+        },
+        "_source": {
+            "excludes": ["embedding"]  # Don't return the large embedding vector
+        }
+    }
+    try:
+        response = client.search(
+            index=index_name,
+            body=search_body
+        )
+        logger.info(f"Vector search completed. Found {len(response['hits']['hits'])} results")
+        return response
+    except Exception as e:
+        logger.error(f"Error performing vector search: {str(e)}")
+        raise e
+
+def delete_index(client, index_name):
+    """
+    Delete an index (use with caution)
+    """
+    try:
+        if client.indices.exists(index=index_name):
+            response = client.indices.delete(index=index_name)
+            return response
+        else:
+            return {"message": f"Index {index_name} does not exist"}
+    except Exception as e:
+        logger.error(f"Error deleting index: {str(e)}")
+        raise
+
+def index_document_with_vector(client: OpenSearch, index_name: str, document: dict):
+    """
+    Index a document with vector embedding
+    """
+    try:
+        response = client.index(
+            index=index_name,
+            body=document,
+            id=document.get('id'),  # Use document ID if provided
+            refresh=True  # Make document immediately searchable
+        )
+        logger.info(f"Document indexed successfully: {response['_id']}")
+        return response
+    except Exception as e:
+        logger.error(f"Error indexing document: {str(e)}")
+        raise e
