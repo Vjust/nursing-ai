@@ -16,28 +16,29 @@ resource "aws_s3_bucket_public_access_block" "pdf_in" {
   restrict_public_buckets = true
 }
 
-resource "aws_s3_bucket_policy" "pdf_in_policy" {
-  bucket = aws_s3_bucket.pdf_in.id
-  policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect = "Allow",
-        Principal = {"AWS": "arn:aws:iam::062025572888:root"},
-        Action = [
-          "s3:ListBucket",      # List objects in bucket
-          "s3:GetObject",      # View/download objects
-          "s3:PutObject",      # Upload objects
-          "s3:DeleteObject"    # Delete objects
-        ],
-        Resource = [
-          aws_s3_bucket.pdf_in.arn,
-          "${aws_s3_bucket.pdf_in.arn}/*"
-        ]
-      }
-    ]
-  })
-}
+# not needed for now.
+# resource "aws_s3_bucket_policy" "pdf_in_policy" {
+#   bucket = aws_s3_bucket.pdf_in.id
+#   policy = jsonencode({
+#     Version = "2012-10-17",
+#     Statement = [
+#       {
+#         Effect = "Allow",
+#         Principal = {"AWS": "arn:aws:iam::062025572888:root"},
+#         Action = [
+#           "s3:ListBucket",      # List objects in bucket
+#           "s3:GetObject",      # View/download objects
+#           "s3:PutObject",      # Upload objects
+#           "s3:DeleteObject"    # Delete objects
+#         ],
+#         Resource = [
+#           aws_s3_bucket.pdf_in.arn,
+#           "${aws_s3_bucket.pdf_in.arn}/*"
+#         ]
+#       }
+#     ]
+#   })
+# }
 
 # Default encryption
 resource "aws_s3_bucket_server_side_encryption_configuration" "pdf_in" {
@@ -244,6 +245,13 @@ resource "aws_iam_role_policy" "lambda_extra_perms" {
       {
         Effect = "Allow",
         Action = [
+          "secretsmanager:GetSecretValue"
+        ],
+        Resource = "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
           "textract:StartDocumentTextDetection",
           "textract:GetDocumentTextDetection"
         ],
@@ -386,9 +394,11 @@ resource "aws_lambda_function" "opensearch_upload" {
 }
 
 
+
+
 resource "aws_lambda_function" "sftp_sync_lambda" {
   filename         = data.archive_file.sftp_sync_lambda.output_path
-  function_name    = "${local.name}-sftp_sync-lambda"
+  function_name    = "${local.name}-sftp-sync-lambda"
   role             = aws_iam_role.lambda_exec.arn
   handler          = "sftp_sync_lambda.lambda_handler"
   runtime          = "python3.12"
@@ -403,6 +413,7 @@ resource "aws_lambda_function" "sftp_sync_lambda" {
       SFTP_HOST_NAME   = var.sftp_host_name
     }
   }
+  layers = [aws_lambda_layer_version.utils_lib_layer.arn]
 }
 
 
@@ -450,4 +461,22 @@ resource "aws_lambda_function" "document_extraction" {
   }
   layers = [aws_lambda_layer_version.document_extraction_layer.arn,
   aws_lambda_layer_version.utils_lib_layer.arn]
+}
+
+
+resource "aws_lambda_function" "layer_test_lambda" {
+  filename         = data.archive_file.layer_test_lambda.output_path
+  function_name    = "${local.name}-layer-test-lambda"
+  role             = aws_iam_role.lambda_exec.arn
+  handler          = "layer_test_lambda.lambda_handler"
+  runtime          = "python3.12"
+  timeout          = 60
+  source_code_hash = data.archive_file.layer_test_lambda.output_base64sha256
+
+  environment {
+    variables = {
+      LOG_LEVEL = "INFO"
+    }
+  }
+  layers = [aws_lambda_layer_version.utils_lib_layer.arn]
 }
