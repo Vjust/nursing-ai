@@ -1,0 +1,248 @@
+import logging
+import os
+from datetime import datetime
+from typing import Any, Dict, List
+
+from opensearchpy import OpenSearch, helpers
+from sentence_transformers import SentenceTransformer
+
+logger = logging.getLogger(__name__)
+
+
+class OpenSearchService:
+    def __init__(self):
+        self.opensearch_endpoint = os.getenv(
+            "OPENSEARCH_ENDPOINT", "http://opensearch:9200"
+        )
+        self.username = os.getenv("OPENSEARCH_USERNAME", "admin")
+        self.password = os.getenv("OPENSEARCH_PASSWORD", "admin")
+        self.index_name = "rag_documents"
+        self.vector_dimension = int(os.getenv("VECTOR_DIMENSION", 1536))
+
+        if not self.opensearch_endpoint:
+            raise ValueError("OPENSEARCH_ENDPOINT environment variable is required")
+
+        # Initialize OpenSearch client
+        self.client = OpenSearch(
+            hosts=[self.opensearch_endpoint],
+            http_auth=(self.username, self.password),
+            use_ssl=True,
+            verify_certs=False,  # Set to True in production with proper certificates
+            ssl_show_warn=False,
+        )
+
+        # Initialize sentence transformer for embeddings
+        self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+
+    async def initialize_index(self):
+        """Create the OpenSearch index with proper mappings for vector search"""
+        try:
+            # Check if index exists
+            if not self.client.indices.exists(index=self.index_name):
+                # Define index mapping
+                mapping = {
+                    "mappings": {
+                        "properties": {
+                            "document_id": {"type": "keyword"},
+                            "filename": {"type": "text"},
+                            "content": {"type": "text"},
+                            "content_vector": {
+                                "type": "knn_vector",
+                                "dimension": self.vector_dimension,
+                                "method": {
+                                    "name": "hnsw",
+                                    "space_type": "cosinesimil",
+                                    "engine": "nmslib",
+                                    "parameters": {"ef_construction": 128, "m": 16},
+                                },
+                            },
+                            "chunk_index": {"type": "integer"},
+                            "metadata": {"type": "object"},
+                            "upload_date": {"type": "date"},
+                            "s3_key": {"type": "keyword"},
+                        }
+                    },
+                    "settings": {
+                        "index": {"knn": True, "knn.algo_param.ef_search": 100}
+                    },
+                }
+
+                # Create index
+                self.client.indices.create(index=self.index_name, body=mapping)
+                logger.info(f"Created OpenSearch index: {self.index_name}")
+            else:
+                logger.info(f"OpenSearch index already exists: {self.index_name}")
+
+        except Exception as e:
+            logger.error(f"Error initializing OpenSearch index: {e}")
+            raise Exception(f"Failed to initialize OpenSearch index: {e}")
+
+    async def index_document_chunks(
+        self,
+        document_id: str,
+        filename: str,
+        chunks: List[str],
+        metadata: Dict[str, Any],
+        s3_key: str,
+    ):
+        """Index document chunks with embeddings"""
+        try:
+            # Generate embeddings for chunks
+            embeddings = self.embedding_model.encode(chunks)
+
+            # Prepare documents for bulk indexing
+            actions = []
+            for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
+                doc = {
+                    "_index": self.index_name,
+                    "_source": {
+                        "document_id": document_id,
+                        "filename": filename,
+                        "content": chunk,
+                        "content_vector": embedding.tolist(),
+                        "chunk_index": i,
+                        "metadata": metadata,
+                        "upload_date": datetime.utcnow().isoformat(),
+                        "s3_key": s3_key,
+                    },
+                }
+                actions.append(doc)
+
+            # Bulk index documents
+            success, failed = 0, 0
+            for ok, result in helpers.bulk(self.client, actions, raise_on_error=False):
+                if ok:
+                    success += 1
+                else:
+                    failed += 1
+                    logger.error(f"Failed to index document: {result}")
+
+            logger.info(f"Indexed {success} chunks successfully, {failed} failed")
+            return success, failed
+
+        except Exception as e:
+            logger.error(f"Error indexing document chunks: {e}")
+            raise Exception(f"Failed to index document chunks: {e}")
+
+    async def search_documents(
+        self, query: str, top_k: int = 5
+    ) -> List[Dict[str, Any]]:
+        """Search documents using vector similarity"""
+        try:
+            # Generate query embedding
+            query_embedding = self.embedding_model.encode([query])[0]
+
+            # Prepare search query
+            search_body = {
+                "size": top_k,
+                "query": {
+                    "knn": {
+                        "content_vector": {
+                            "vector": query_embedding.tolist(),
+                            "k": top_k,
+                        }
+                    }
+                },
+                "_source": [
+                    "document_id",
+                    "filename",
+                    "content",
+                    "chunk_index",
+                    "metadata",
+                    "s3_key",
+                ],
+            }
+
+            # Execute search
+            response = self.client.search(index=self.index_name, body=search_body)
+
+            # Process results
+            results = []
+            for hit in response["hits"]["hits"]:
+                source = hit["_source"]
+                results.append(
+                    {
+                        "document_id": source["document_id"],
+                        "filename": source["filename"],
+                        "content": source["content"],
+                        "score": hit["_score"],
+                        "chunk_index": source["chunk_index"],
+                        "metadata": source.get("metadata", {}),
+                        "s3_key": source["s3_key"],
+                    }
+                )
+
+            return results
+
+        except Exception as e:
+            logger.error(f"Error searching documents: {e}")
+            raise Exception(f"Failed to search documents: {e}")
+
+    async def delete_document(self, document_id: str) -> bool:
+        """Delete all chunks for a specific document"""
+        try:
+            # Delete by query
+            delete_body = {"query": {"term": {"document_id": document_id}}}
+
+            response = self.client.delete_by_query(
+                index=self.index_name, body=delete_body
+            )
+
+            deleted_count = response["deleted"]
+            logger.info(f"Deleted {deleted_count} chunks for document {document_id}")
+            return True
+
+        except Exception as e:
+            logger.error(f"Error deleting document: {e}")
+            raise Exception(f"Failed to delete document: {e}")
+
+    async def get_document_stats(self) -> Dict[str, Any]:
+        """Get statistics about indexed documents"""
+        try:
+            # Get index stats
+            stats = self.client.indices.stats(index=self.index_name)
+
+            # Get document count
+            count_response = self.client.count(index=self.index_name)
+            total_docs = count_response["count"]
+
+            # Get unique documents
+            agg_body = {
+                "size": 0,
+                "aggs": {"unique_documents": {"cardinality": {"field": "document_id"}}},
+            }
+
+            agg_response = self.client.search(index=self.index_name, body=agg_body)
+
+            unique_docs = agg_response["aggregations"]["unique_documents"]["value"]
+
+            return {
+                "total_chunks": total_docs,
+                "unique_documents": int(unique_docs),
+                "index_size_bytes": stats["indices"][self.index_name]["total"]["store"][
+                    "size_in_bytes"
+                ],
+            }
+
+        except Exception as e:
+            logger.error(f"Error getting document stats: {e}")
+            raise Exception(f"Failed to get document stats: {e}")
+
+    async def health_check(self) -> bool:
+        """Check if OpenSearch service is healthy"""
+        try:
+            # Check cluster health
+            health = self.client.cluster.health()
+            return health["status"] in ["green", "yellow"]
+        except Exception as e:
+            logger.error(f"OpenSearch health check failed: {e}")
+            return False
+
+    async def clear_index(self):
+        """Clear all documents from the index"""
+        try:
+            self.client.indices.delete(index=self.index_name)
+            logger.info(f"Deleted index: {self.index_name}")
+        except Exception as e:
+            logger.error(f"Error clearing index: {e}")
+            raise Exception(f"Failed to clear index: {e}")
