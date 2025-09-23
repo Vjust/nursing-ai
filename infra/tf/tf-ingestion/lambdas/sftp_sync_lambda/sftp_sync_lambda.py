@@ -1,68 +1,47 @@
+import os
 import json
 import boto3
-import paramiko
-import io
+import logging
 from botocore.exceptions import ClientError
+from typing import Dict, List, Tuple, Optional, Any
 
-def load_private_key(private_key_str, passphrase=None):
-    private_key_str = private_key_str.strip()
-    if '\\n' in private_key_str:
-        private_key_str = private_key_str.replace('\\n', '\n')
-    if not private_key_str.startswith('-----BEGIN'):
-        raise ValueError("Private key must start with -----BEGIN")
-    key_types = [('RSA', paramiko.RSAKey)]
-    last_exception = None
-    for key_name, key_class in key_types:
-        try:
-            private_key_file = io.StringIO(private_key_str)
-            key = key_class.from_private_key(private_key_file, password=passphrase)
-            return key
-        except paramiko.PasswordRequiredException:
-            if passphrase is None:
-                raise Exception("Private key requires a passphrase, but none provided")
-        except Exception as e:
-            last_exception = e
-            continue
-    raise Exception(f"Unable to load private key. Last error: {str(last_exception)}")
+from sftp_utils import get_ssh_client
+from sftp_sync_process import SFTPToS3Syncer
+
+
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
 
 def lambda_handler(event, context):
-    secrets_client = boto3.client('secretsmanager')
+    sftp_hostname_secretid = os.getenv('SFTP_HOSTNAME_SECRETID')
+    sftp_private_key_secretid = os.getenv('SFTP_PRIVATE_KEY_SECRETID')
+    sftp_username_secretid = os.getenv('SFTP_USERNAME_SECRETID')
+
     try:
-        hostname_response = secrets_client.get_secret_value(SecretId="---xyz--")
-        hostname_secret = json.loads(hostname_response['SecretString'])
-        hostname = hostname_secret['host_name']
+        result_json  = get_ssh_client(  sftp_hostname_secretid,
+                                        sftp_username_secretid,
+                                        sftp_private_key_secretid)
+        if result_json['statusCode'] != 200:
+            logger.error(f"Failed to establish SSH connection: {result_json['body']}")
+            return result_json
+        else:
+            ssh_client = result_json['ssh_client']
 
-        privkey_response = secrets_client.get_secret_value(SecretId="---xyz--")
-        privkey_secret = json.loads(privkey_response['SecretString'])
-        privkey = privkey_secret['---abc---']
-
-        username_response = secrets_client.get_secret_value(SecretId="---xyz--")
-        username_secret = json.loads(username_response['SecretString'])
-        username = username_secret['username']
-
-        port = 22
-        if not all([hostname, username, privkey]):
-            missing_fields = []
-            if not hostname: missing_fields.append("host/hostname")
-            if not username: missing_fields.append("username")
-            if not privkey: missing_fields.append("private_key/key")
-            raise ValueError(f"Missing required fields in secrets: {', '.join(missing_fields)}")
-
-        ssh_client = paramiko.SSHClient()
-        ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-
-        private_key = load_private_key(privkey)
-        ssh_client.connect(
-            hostname=hostname,
-            port=port,
-            username=username,
-            pkey=private_key,
-            timeout=30
-        )
 
         sftp_client = ssh_client.open_sftp()
         remote_path = "/"
         files = sftp_client.listdir(remote_path)
+
+        import time
+        logger.info(f"Running sync")
+        sync_start = time.time()
+        results = sync_sftp_to_s3(sftp_client, boto3.client('s3'))
+        sync_end = time.time()
+        sync_duration = sync_end - sync_start
+        logger.info(f"Sync results: {results}")
+        logger.info(f"Sync duration: {sync_duration:.2f} seconds")
 
         sftp_client.close()
         ssh_client.close()
@@ -71,46 +50,44 @@ def lambda_handler(event, context):
             'statusCode': 200,
             'body': json.dumps({
                 'message': 'SFTP connection successful',
-                'files_found': len(files),
-                'files': files[:10]
+                'sync_duration_seconds': sync_duration
             })
         }
 
-    except ClientError as e:
-        error_code = e.response['Error']['Code']
-        if error_code == 'ResourceNotFoundException':
-            print("Secret not found. Make sure 'sftp_hostname' and 'sftp_priv_key' secrets exist")
-        else:
-            print(f"Error retrieving secrets: {e}")
-        return {
-            'statusCode': 500,
-            'body': json.dumps({'error': 'Failed to retrieve credentials from Secrets Manager'})
-        }
-
-    except ValueError as e:
-        print(f"Configuration error: {e}")
-        return {
-            'statusCode': 400,
-            'body': json.dumps({'error': str(e)})
-        }
-
-    except paramiko.AuthenticationException as e:
-        print(f"Authentication failed: {e}")
-        return {
-            'statusCode': 401,
-            'body': json.dumps({'error': 'SFTP authentication failed'})
-        }
-
-    except paramiko.SSHException as e:
-        print(f"SSH connection error: {e}")
-        return {
-            'statusCode': 500,
-            'body': json.dumps({'error': 'SFTP connection failed'})
-        }
-
     except Exception as e:
-        print(f"Unexpected error: {e}")
+        print(f"Error during SFTP operation: {e}")
         return {
             'statusCode': 500,
-            'body': json.dumps({'error': 'An unexpected error occurred'})
+            'body': json.dumps({'error': 'Failed to perform SFTP operations'})
         }
+
+
+def sync_sftp_to_s3(sftp_client, s3_client) -> Dict[str, Any]:
+
+    try:
+
+        input_bucket_name = os.getenv('S3_BUCKET_NAME')
+        input_bucket_prefix = os.getenv('S3_BUCKET_PREFIX', '/')
+        sftp_folder_name = os.getenv('SFTP_FOLDER_NAME', 'manuals/')
+        sftp_private_key_secretid = os.getenv('SFTP_PRIVATE_KEY_SECRETID')        # Create syncer and run sync
+        syncer = SFTPToS3Syncer(
+            sftp_client=sftp_client,
+            s3_client=s3_client,
+            s3_bucket=input_bucket_name,
+            s3_prefix=input_bucket_prefix
+        )
+
+        logger.info(f"Starting sync: {sftp_folder_name} -> s3://{input_bucket_name}/{input_bucket_prefix}")
+        results = syncer.sync_directory(
+            sftp_path=sftp_folder_name
+        )
+
+        logger.info(f"Sync completed: {results}")
+
+        return results
+
+    finally:
+        if 'sftp_client' in locals():
+            sftp_client.close()
+        if 'ssh_client' in locals():
+            ssh_client.close()

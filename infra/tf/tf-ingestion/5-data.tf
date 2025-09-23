@@ -164,7 +164,7 @@ resource "aws_lambda_layer_version" "document_extraction_layer" {
 resource "aws_lambda_layer_version" "utils_lib_layer" {
   filename    = "${path.module}/lambdas/utils_lib_layer.zip" # Path to your layer zip file
   layer_name  = "utils-lib-layer"
-  description = "Dependencies for utils library Lambda 1.2"
+  description = "Dependencies for utils library Lambda 2.0"
 }
 
 
@@ -175,6 +175,8 @@ resource "null_resource" "copy_sftp_sync_lambda" {
   provisioner "local-exec" {
     command = <<EOT
       rsync -a ../../../ingestion/sftp-sync/sftp_sync_lambda.py ${path.module}/lambdas/sftp_sync_lambda/
+      rsync -a ../../../ingestion/sftp-sync/sftp_utils.py ${path.module}/lambdas/sftp_sync_lambda/
+      rsync -a ../../../ingestion/sftp-sync/sftp_sync_process.py ${path.module}/lambdas/sftp_sync_lambda/
     EOT
   }
 }

@@ -238,9 +238,16 @@ resource "aws_iam_role_policy" "lambda_extra_perms" {
       {
         Effect = "Allow",
         Action = [
-          "s3:GetObject"
+          "s3:GetObject",
+          "s3:ListBucket",
+          "s3:ListBucketVersions",
+          "s3:ListBucketMultipartUploads",
+          "s3:GetBucketLocation"
         ],
-        Resource = "*"
+        Resource = [
+          aws_s3_bucket.pdf_in.arn,
+          "${aws_s3_bucket.pdf_in.arn}/*"
+        ]
       },
       {
         Effect = "Allow",
@@ -407,10 +414,13 @@ resource "aws_lambda_function" "sftp_sync_lambda" {
 
   environment {
     variables = {
-      LOG_LEVEL        = "INFO"
-      SFTP_PRIVATE_KEY = var.sftp_private_key
-      SFTP_USERNAME    = var.sftp_username
-      SFTP_HOST_NAME   = var.sftp_host_name
+      LOG_LEVEL                 = "INFO"
+      S3_BUCKET_NAME            = aws_s3_bucket.pdf_in.bucket
+      S3_BUCKET_PREFIX          = ""
+      SFTP_FOLDER_NAME          = "manuals/"
+      SFTP_PRIVATE_KEY_SECRETID = var.sftp_private_key
+      SFTP_USERNAME_SECRETID    = var.sftp_username
+      SFTP_HOSTNAME_SECRETID    = var.sftp_hostname
     }
   }
   layers = [aws_lambda_layer_version.utils_lib_layer.arn]
@@ -464,19 +474,19 @@ resource "aws_lambda_function" "document_extraction" {
 }
 
 
-resource "aws_lambda_function" "layer_test_lambda" {
-  filename         = data.archive_file.layer_test_lambda.output_path
-  function_name    = "${local.name}-layer-test-lambda"
-  role             = aws_iam_role.lambda_exec.arn
-  handler          = "layer_test_lambda.lambda_handler"
-  runtime          = "python3.12"
-  timeout          = 60
-  source_code_hash = data.archive_file.layer_test_lambda.output_base64sha256
+# resource "aws_lambda_function" "layer_test_lambda" {
+#   filename         = data.archive_file.layer_test_lambda.output_path
+#   function_name    = "${local.name}-layer-test-lambda"
+#   role             = aws_iam_role.lambda_exec.arn
+#   handler          = "layer_test_lambda.lambda_handler"
+#   runtime          = "python3.12"
+#   timeout          = 60
+#   source_code_hash = data.archive_file.layer_test_lambda.output_base64sha256
 
-  environment {
-    variables = {
-      LOG_LEVEL = "INFO"
-    }
-  }
-  layers = [aws_lambda_layer_version.utils_lib_layer.arn]
-}
+#   environment {
+#     variables = {
+#       LOG_LEVEL = "INFO"
+#     }
+#   }
+#   layers = [aws_lambda_layer_version.utils_lib_layer.arn]
+# }

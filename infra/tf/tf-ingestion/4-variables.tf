@@ -57,7 +57,7 @@ variable "sftp_username" {
   type        = string
 }
 
-variable "sftp_host_name" {
+variable "sftp_hostname" {
   description = "SFTP host name secret"
   type        = string
 }

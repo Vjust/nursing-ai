@@ -2,3 +2,4 @@ opensearch-py==2.4.0
 aws-requests-auth==0.4.3
 aiohttp
 numpy
+paramiko
