@@ -12,6 +12,7 @@ from opensearchpy import OpenSearch, RequestsHttpConnection
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 import urllib.parse
 import numpy as np
+import os
 
 from utils import (
     get_environment_variables,
@@ -25,12 +26,14 @@ from text_chunk_embedder import TextChunkerEmbedder
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 dynamodb = boto3.resource('dynamodb')
-#get the embedding table name from environment variables
-env_vars = get_environment_variables()
-table_name = env_vars.get('EMBEDDING_TABLE_NAME', '')
-embeddings_table = dynamodb.Table(table_name)
-opensearch_endpoint = env_vars.get('OPENSEARCH_ENDPOINT', '')
-aws_region = env_vars.get('AWS_REGION', 'us-east-1')
+
+
+embedding_table_name = os.environ['EMBEDDING_TABLE_NAME']
+ingestion_log_table_name = os.environ['INGESTION_LOG_TABLE_NAME']
+opensearch_endpoint = os.environ['OPENSEARCH_DOMAIN_ENDPOINT']
+aws_region = os.environ['AWS_REGION']
+
+embeddings_table = dynamodb.Table(embedding_table_name)
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -86,7 +89,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 if not extracted_text.strip():
                     logger.warning(f"No text extracted from {file_key} - likely image-based PDF")
                     log_to_dynamodb(
-                        env_vars['DYNAMODB_TABLE_NAME'],
+                        ingestion_log_table_name,
                         'doc_extraction',
                         'no_text',
                         file_key,
@@ -118,13 +121,13 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
                 # Embed each chunk to DynamoDB
                 for chunk in result_chunk_embeddings:
-                    embed_to_dynamodb(file_key, chunk)
+                    # embed_to_dynamodb(file_key, chunk)
                     insert_into_opensearch(chunk)
 
                 logger.info(f"Stored {len(result_chunk_embeddings)} chunks for {file_key} to DynamoDB")
                 # Log successful extraction
                 log_to_dynamodb(
-                    env_vars['DYNAMODB_TABLE_NAME'],
+                    ingestion_log_table_name,
                     'doc_extraction',
                     'success',
                     file_key,
@@ -140,7 +143,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             except Exception as e:
                 logger.error(f"Failed to extract text from {file_key}: {str(e)}")
                 log_to_dynamodb(
-                    env_vars['DYNAMODB_TABLE_NAME'],
+                    ingestion_log_table_name,
                     'doc_extraction',
                     'error',
                     file_key,

@@ -8,7 +8,8 @@ import logging
 import boto3
 from datetime import datetime
 from typing import Dict, Any, List, Optional
-from utils import get_environment_variables, create_response
+from utils import  create_response
+import os
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -36,16 +37,15 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     }
     """
     try:
-        env_vars = get_environment_variables()
         logs = event.get("logs", [])
 
         logger.info(f"Starting DynamoDB logging for {len(logs)} log entries")
 
-        table_name = env_vars["DYNAMODB_TABLE_NAME"]
-        table = dynamodb.Table(table_name)
+        ingestion_log_table_name = os.environ["INGESTION_LOG_TABLE_NAME"]
+        table = dynamodb.Table(ingestion_log_table_name)
 
         # Ensure table exists
-        ensure_table_exists(table_name)
+        ensure_table_exists(ingestion_log_table_name)
 
         successful_logs = 0
         failed_logs = 0

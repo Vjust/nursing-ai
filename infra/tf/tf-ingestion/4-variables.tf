@@ -61,3 +61,13 @@ variable "sftp_hostname" {
   description = "SFTP host name secret"
   type        = string
 }
+
+variable "ingestion_log_table_name" {
+  description = "Ingestion log DynamoDB table name"
+  type        = string
+}
+
+variable "embedding_table_name" {
+  description = "Embedding DynamoDB table name"
+  type        = string
+}

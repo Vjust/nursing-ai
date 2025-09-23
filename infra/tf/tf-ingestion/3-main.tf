@@ -369,8 +369,8 @@ resource "aws_lambda_function" "dynamodb_logger" {
 
   environment {
     variables = {
-      LOG_LEVEL           = "INFO"
-      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+      LOG_LEVEL                = "INFO"
+      INGESTION_LOG_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
     }
   }
 
@@ -387,9 +387,10 @@ resource "aws_lambda_function" "opensearch_upload" {
 
   environment {
     variables = {
-      LOG_LEVEL           = "INFO"
-      SKIP_OPENSEARCH     = "true" # Set to "false" to enable OpenSearch upload
-      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+      LOG_LEVEL                = "INFO"
+      SKIP_OPENSEARCH          = "true" # Set to "false" to enable OpenSearch upload
+      INGESTION_LOG_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+      EMBEDDING_TABLE_NAME     = aws_dynamodb_table.embedding_table.name
     }
   }
 
@@ -464,13 +465,20 @@ resource "aws_lambda_function" "document_extraction" {
   source_code_hash = data.archive_file.document_extraction.output_base64sha256
   environment {
     variables = {
-      LOG_LEVEL           = "INFO"
-      S3_BUCKET_NAME      = aws_s3_bucket.pdf_in.bucket
-      DYNAMODB_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+      LOG_LEVEL                  = "INFO"
+      S3_BUCKET_NAME             = aws_s3_bucket.pdf_in.bucket
+      OPENSEARCH_DOMAIN_ENDPOINT = var.opensearch_domain_endpoint
+      INGESTION_LOG_TABLE_NAME   = aws_dynamodb_table.ingestion_log.name
+      EMBEDDING_TABLE_NAME       = aws_dynamodb_table.embedding_table.name
     }
   }
   layers = [aws_lambda_layer_version.document_extraction_layer.arn,
   aws_lambda_layer_version.utils_lib_layer.arn]
+
+  vpc_config {
+    subnet_ids         = var.private_subnet_ids
+    security_group_ids = var.sg_id_list
+  }
 }
 
 
