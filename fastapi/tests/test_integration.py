@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from src.api import app
+from src.services.dynamodb_service import DynamoDBService
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -173,3 +174,108 @@ def test_chat_endpoint_success(client):
         assert data["response"] == "Test response with history" or isinstance(
             data["response"], dict
         )
+
+
+# --- FEEDBACK ENDPOINT TESTS ---
+
+
+def test_feedback_endpoint_success(client):
+    feedback_data = {
+        "conversation_id": "test-conv-id",
+        "user_id": "test-user",
+        "feedback": 1,
+    }
+    from unittest.mock import Mock
+
+    with patch.object(DynamoDBService, "__init__", return_value=None), patch.object(
+        DynamoDBService, "insert_feedback", new=Mock(return_value=None)
+    ) as mock_insert:
+        response = client.post("/feedback", json=feedback_data)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "success"
+        assert data["message"] == "Feedback recorded for conversation test-conv-id"
+        mock_insert.assert_called_once()
+
+
+def test_feedback_endpoint_missing_fields(client):
+    feedback_data = {
+        "conversation_id": "test-conv-id",
+        # Missing user_id and rating_value
+    }
+    response = client.post("/feedback", json=feedback_data)
+    assert response.status_code == 422 or response.status_code == 400
+
+
+# --- CONVERSATION HISTORY ENDPOINT TESTS ---
+def test_get_conversation_history(client):
+    user_id = "test-user"
+    mock_history = [
+        {
+            "conversation_id": "conv1",
+            "user_id": user_id,
+            "question": "Q1",
+            "response": "A1",
+        },
+        {
+            "conversation_id": "conv2",
+            "user_id": user_id,
+            "question": "Q2",
+            "response": "A2",
+        },
+    ]
+    with patch.object(DynamoDBService, "__init__", return_value=None), patch.object(
+        DynamoDBService, "get_conversation_history", return_value=mock_history
+    ):
+        response = client.get(f"/conversation-history/{user_id}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["user_id"] == user_id
+        assert data["conversations"] == mock_history
+
+
+def test_get_conversation(client):
+    user_id = "test-user"
+    conversation_id = "conv1"
+    mock_history = [
+        {
+            "conversation_id": "conv1",
+            "user_id": user_id,
+            "question": "Q1",
+            "response": "A1",
+        },
+        {
+            "conversation_id": "conv2",
+            "user_id": user_id,
+            "question": "Q2",
+            "response": "A2",
+        },
+    ]
+    with patch.object(DynamoDBService, "__init__", return_value=None), patch.object(
+        DynamoDBService, "get_conversation_history", return_value=mock_history
+    ):
+        response = client.get(f"/conversations/{user_id}/{conversation_id}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["conversation_id"] == conversation_id
+        assert data["user_id"] == user_id
+
+
+def test_get_conversation_not_found(client):
+    user_id = "test-user"
+    conversation_id = "notfound"
+    mock_history = [
+        {
+            "conversation_id": "conv1",
+            "user_id": user_id,
+            "question": "Q1",
+            "response": "A1",
+        },
+    ]
+    with patch.object(DynamoDBService, "__init__", return_value=None), patch.object(
+        DynamoDBService, "get_conversation_history", return_value=mock_history
+    ):
+        response = client.get(f"/conversations/{user_id}/{conversation_id}")
+        assert response.status_code == 404
+        data = response.json()
+        assert "detail" in data

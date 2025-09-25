@@ -9,6 +9,7 @@ from openai.types.chat import (
     ChatCompletionUserMessageParam,
 )
 from src.models.document import ChatMessage, ChatResponse, SearchResult
+from src.services.dynamodb_service import DynamoDBService
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,14 @@ class RAGService:
         self.temperature = 0.7
         self.model = "gpt-oss-20b"
 
+        # DynamoDB logger
+        self.dynamodb_logger = DynamoDBService()
+
     async def generate_response(
-        self, question: str, chat_history: Optional[List[ChatMessage]] = None
+        self,
+        question: str,
+        chat_history: Optional[List[ChatMessage]] = None,
+        user_id: str = "default_user",
     ) -> ChatResponse:
         """Generate a RAG-based response using document context"""
         try:
@@ -77,6 +84,10 @@ class RAGService:
             # Calculate confidence based on search scores
             confidence = self._calculate_confidence(search_results)
 
+            # Log chat question and response to DynamoDB
+            self.dynamodb_logger.insert_conversation(
+                question, sources, response, user_id=user_id
+            )
             return ChatResponse(answer=response, sources=sources, confidence=confidence)
 
         except Exception as e:
@@ -236,17 +247,20 @@ class RAGService:
             raise Exception(f"Failed to generate summary: {e}")
 
     async def answer_with_sources(
-        self, question: str, chat_history: Optional[List[ChatMessage]] = None
+        self,
+        question: str,
+        chat_history: Optional[List[ChatMessage]] = None,
+        user_id: str = "default_user",
     ) -> Dict[str, Any]:
         """Generate answer with detailed source information"""
         try:
             # Get RAG response
             if chat_history is not None:
                 rag_response = await self.generate_response(
-                    question, chat_history=chat_history
+                    question, chat_history=chat_history, user_id=user_id
                 )
             else:
-                rag_response = await self.generate_response(question)
+                rag_response = await self.generate_response(question, user_id=user_id)
 
             # Prepare detailed source information
             detailed_sources = []
@@ -264,6 +278,7 @@ class RAGService:
             return {
                 "answer": rag_response.answer,
                 "sources": detailed_sources,
+                "user_id": user_id,
                 "confidence": rag_response.confidence,
                 "timestamp": rag_response.timestamp,
             }

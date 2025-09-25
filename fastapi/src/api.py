@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from src.services.opensearch_service import OpenSearchService
 from src.services.rag_service import RAGService
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -50,6 +50,22 @@ class OpenSearchAPI(FastAPI):
         self.add_api_route("/", self.root, methods=["GET"])
         self.add_api_route("/health", self.health_check, methods=["GET"])
         self.add_api_route("/chat", self.generate_response, methods=["POST"])
+        self.add_api_route(
+            "/documents/{document_id}/summary",
+            self.get_document_summary,
+            methods=["GET"],
+        )
+        self.add_api_route("/feedback", self.feedback, methods=["POST"])
+        self.add_api_route(
+            "/conversation-history/{user_id}",
+            self.get_conversation_history,
+            methods=["GET"],
+        )
+        self.add_api_route(
+            "/conversations/{user_id}/{conversation_id}",
+            self.get_conversation,
+            methods=["GET"],
+        )
 
         # Register CORS headers middleware
         @self.middleware("http")
@@ -79,11 +95,29 @@ class OpenSearchAPI(FastAPI):
             print(f"❌ Error clearing OpenSearch index: {e}")
 
     async def root(self):
-        """Health check endpoint"""
+        """
+        Health check endpoint.
+
+        Returns a simple status message to verify the API is running.
+
+        **GET /**
+
+        **Response:**
+        - 200: JSON with message and status
+        """
         return {"message": "RAG System API is running", "status": "healthy"}
 
     async def health_check(self):
-        """Comprehensive health check"""
+        """
+        Comprehensive health check.
+
+        Checks OpenSearch connectivity and returns service status.
+
+        **GET /health**
+
+        **Response:**
+        - 200: JSON with status, services, and timestamp
+        """
         try:
             # Check OpenSearch connectivity
             opensearch_healthy = await self.opensearch_service.health_check()
@@ -102,12 +136,30 @@ class OpenSearchAPI(FastAPI):
             }
 
     async def generate_response(self, request: Request):
-        """Generate response using RAG system with timeout handling"""
+        """
+        Generate a RAG-based answer to a user question using document context.
+
+        Accepts a question and optional chat history, returns an answer and sources.
+
+        **POST /chat**
+
+        **Request Body:**
+        - question: str (required)
+        - chat_history: list (optional)
+
+        **Response:**
+        - 200: JSON with answer, sources, confidence, timestamp
+        - 400: Invalid request
+        - 408: Timeout
+        - 500: Internal error
+        """
         try:
             # Validate request data
             data = await request.json()
             question = data.get("question")
             chat_history = data.get("chat_history")  # Do not default to [] here
+            # get logged in user id
+            user_id = data.get("user_id", "default_user")  # New field for user ID
 
             if not question or not question.strip():
                 raise HTTPException(
@@ -121,7 +173,9 @@ class OpenSearchAPI(FastAPI):
                 # Process with timeout
                 if chat_history is not None:
                     response = await asyncio.wait_for(
-                        self.rag_service.answer_with_sources(question, chat_history),
+                        self.rag_service.answer_with_sources(
+                            question, chat_history, user_id
+                        ),
                         timeout=timeout_seconds,
                     )
                 else:
@@ -160,6 +214,117 @@ class OpenSearchAPI(FastAPI):
         except Exception as e:
             logging.error(f"Unexpected error: {e}")
             raise HTTPException(status_code=500, detail="Internal server error")
+
+    async def get_document_summary(
+        self, document_id: str = Path(..., description="Document ID to summarize")
+    ):
+        """
+        Generate a summary for a specific document in Opensearch.
+
+        Returns a concise summary of the document content.
+
+        **GET /documents/{document_id}/summary**
+
+        **Path Parameter:**
+        - document_id: str (required)
+
+        **Response:**
+        - 200: JSON with document_id and summary
+        - 404: Document not found
+        """
+        summary = await self.rag_service.generate_summary(document_id)
+        return {"document_id": document_id, "summary": summary}
+
+    async def feedback(self, request: Request):
+        """
+        Submit feedback for a conversation (thumbs up or thumbs down).
+
+        **POST /feedback**
+
+        **Request Body:**
+        - conversation_id: str (required)
+        - feedback: int (1 for thumbs_up, -1 for thumbs_down, required)
+        - user_id: str (required)
+
+        **Response:**
+        - 200: JSON with status and message
+        - 400: Invalid request
+        """
+        try:
+            data = await request.json()
+            conversation_id = data.get("conversation_id")
+            feedback_score = data.get("feedback")
+            user_id = data.get("user_id", "default_user")
+
+            if not conversation_id or feedback_score not in [1, -1]:
+                raise HTTPException(
+                    status_code=400,
+                    detail="conversation_id and valid feedback (1 or -1) are required",
+                )
+
+            # Log feedback to DynamoDB using the service method
+            from src.services.dynamodb_service import DynamoDBService
+
+            db_service = DynamoDBService()
+            db_service.insert_feedback(conversation_id, user_id, feedback_score)
+
+            return {
+                "status": "success",
+                "message": f"Feedback recorded for conversation {conversation_id}",
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            logging.error(f"Error recording feedback: {e}")
+            raise HTTPException(status_code=500, detail="Internal server error")
+
+    async def get_conversation_history(self, user_id: str):
+        """
+        Get conversation history for a user.
+
+        **GET /conversations/{user_id}**
+
+        **Path Parameter:**
+        - user_id: str (required)
+
+        **Response:**
+        - 200: JSON list of conversation items
+        """
+        from src.services.dynamodb_service import DynamoDBService
+
+        db_service = DynamoDBService()
+        history = db_service.get_conversation_history(user_id)
+        return {"user_id": user_id, "conversations": history}
+
+    async def get_conversation(self, user_id: str, conversation_id: str):
+        """
+        Get a specific conversation for a user.
+
+        **GET /conversations/{user_id}/{conversation_id}**
+
+        **Path Parameters:**
+        - user_id: str (required)
+        - conversation_id: str (required)
+
+        **Response:**
+        - 200: JSON with conversation item or 404 if not found
+        """
+        from src.services.dynamodb_service import DynamoDBService
+
+        db_service = DynamoDBService()
+        # Query by user_id using GSI, then filter for conversation_id
+        history = db_service.get_conversation_history(user_id)
+        convo = next(
+            (
+                item
+                for item in history
+                if item.get("conversation_id") == conversation_id
+            ),
+            None,
+        )
+        if convo:
+            return convo
+        raise HTTPException(status_code=404, detail="Conversation not found")
 
 
 app = OpenSearchAPI()
