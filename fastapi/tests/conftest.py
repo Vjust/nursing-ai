@@ -1,38 +1,29 @@
-# import asyncio
-# import os
-# import sys
+import os
+import sys
 
-# # --- GLOBAL PATCHING: AWS and Service Classes ---
-# from unittest.mock import AsyncMock, Mock, patch
+# --- GLOBAL PATCHING: AWS and Service Classes ---
+from unittest.mock import AsyncMock, Mock, patch
 
-# import pytest
+# Patch AWS-related services globally before any src/service imports
+patch("boto3.resource", Mock()).start()
+patch("boto3.client", Mock()).start()
 
-# from fastapi.testclient import TestClient
+mock_os_service = Mock()
+mock_os_service.health_check = AsyncMock(return_value=True)
+mock_os_service.initialize_index = AsyncMock(return_value=True)
+mock_os_service.clear_index = AsyncMock(return_value=True)
+patch(
+    "src.services.opensearch_service.OpenSearchService", return_value=mock_os_service
+).start()
 
-# # Patch AWS-related services globally before any src/service imports
-# patch("boto3.resource", Mock()).start()
-# patch("boto3.client", Mock()).start()
+mock_rag = Mock()
+mock_rag.answer_with_sources = AsyncMock(return_value="Test response")
+patch("src.services.rag_service.RAGService", return_value=mock_rag).start()
 
-# mock_os_service = Mock()
-# mock_os_service.health_check = AsyncMock(return_value=True)
-# mock_os_service.initialize_index = AsyncMock(return_value=True)
-# mock_os_service.clear_index = AsyncMock(return_value=True)
-# patch(
-#     "src.services.opensearch_service.OpenSearchService", return_value=mock_os_service
-# ).start()
-
-# mock_rag = Mock()
-# mock_rag.answer_with_sources = AsyncMock(return_value="Test response")
-# patch("src.services.rag_service.RAGService", return_value=mock_rag).start()
-
-# from src.api import OpenSearchAPI
-# from src.services.opensearch_service import OpenSearchService
-# from src.services.rag_service import RAGService
-
-# # Add the src directory to the Python path
-# sys.path.insert(
-#     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
-# )
+# Add the src directory to the Python path
+sys.path.insert(
+    0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
+)
 
 
 # @pytest.fixture
