@@ -56,3 +56,20 @@ tmp**/*
 
 */Nursing_Policy_Assistant/infra/tf/tf-ingestion/lambdas/document_extraction_layer
 infra/tf/tf-ingestion/del_s3_personal.sh
+
+# Ignore files related to IDEs and editors
+.vscode/
+.idea/
+
+# Ignore fastapi/.venv
+fastapi/.venv/
+fastapi/**/.venv/
+fastapi/.env
+
+# Ignore Python cache files
+fastapi/**/__pycache__/
+fastapi/**/*.pyc
+
+#Ignore pytest cache
+fastapi/**/.pytest_cache/
+fastapi/.pytest_cache/
