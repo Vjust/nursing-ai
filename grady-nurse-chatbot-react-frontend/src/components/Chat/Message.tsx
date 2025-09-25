@@ -1,0 +1,81 @@
+import React, { useState } from 'react';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faUser, faRobot, faThumbsUp, faThumbsDown } from '@fortawesome/free-solid-svg-icons';
+import { MessageProps } from '../../types';
+import { formatDate } from '../../utils';
+import {
+  MessageWrapper,
+  MessageAvatar,
+  MessageBubble,
+  MessageInfo,
+  MessageSender,
+  MessageTime,
+  MessageText,
+  MessageFeedback,
+  FeedbackButton,
+  CitationLinks,
+  CitationLink
+} from './styles';
+
+const Message: React.FC<MessageProps> = ({ message }) => {
+  const isUser = message.sender === 'user';
+  const [feedback, setFeedback] = useState<'like' | 'dislike' | null>(null);
+  
+  const handleFeedback = (type: 'like' | 'dislike') => {
+    setFeedback(prev => prev === type ? null : type);
+    // Here you would typically send the feedback to a backend API
+    console.log(`User ${type}d message: ${message.id}`);
+  };
+  
+  return (
+    <MessageWrapper $isUser={isUser}>
+      <MessageAvatar $isUser={isUser}>
+        <FontAwesomeIcon icon={isUser ? faUser : faRobot} />
+      </MessageAvatar>
+      <MessageBubble $isUser={isUser}>
+        <MessageInfo>
+          <MessageSender>{isUser ? 'You' : 'Grady Assistant'}</MessageSender>
+          <MessageTime $isUser={isUser}>{formatDate(message.timestamp)}</MessageTime>
+        </MessageInfo>
+        <MessageText>
+          <p>{message.text}</p>
+          {!isUser && message.citations && message.citations.length > 0 && (
+            <CitationLinks>
+              <strong>Sources: </strong>
+              {message.citations.map((citation, index) => (
+                <CitationLink 
+                  key={citation.id} 
+                  href={citation.url} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                >
+                  [{index + 1}] {citation.title}
+                </CitationLink>
+              ))}
+            </CitationLinks>
+          )}
+        </MessageText>
+        {!isUser && (
+          <MessageFeedback>
+            <FeedbackButton 
+              $active={feedback === 'like'} 
+              onClick={() => handleFeedback('like')}
+              title="This was helpful"
+            >
+              <FontAwesomeIcon icon={faThumbsUp} />
+            </FeedbackButton>
+            <FeedbackButton 
+              $active={feedback === 'dislike'} 
+              onClick={() => handleFeedback('dislike')}
+              title="This was not helpful"
+            >
+              <FontAwesomeIcon icon={faThumbsDown} />
+            </FeedbackButton>
+          </MessageFeedback>
+        )}
+      </MessageBubble>
+    </MessageWrapper>
+  );
+};
+
+export default Message;
