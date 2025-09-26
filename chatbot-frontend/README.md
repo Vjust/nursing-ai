@@ -40,6 +40,12 @@ yarn start
 
 The application will be available at http://localhost:3000.
 
+### local running tests
+```bash
+npm run test
+```
+
+
 ### Building for Production
 
 ```bash

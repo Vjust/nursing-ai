@@ -43,6 +43,7 @@ export const SidebarToggle = styled.button<{ $isCollapsed: boolean }>`
   transition: background-color ${theme.transitions.speed};
   position: relative;
   z-index: 1001;
+  aria-label: "Toggle sidebar";
 
   &:hover {
     background-color: ${theme.colors.gradyLightGray};

@@ -45,7 +45,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           {/* Grady Text */}
           <text x="45" y="30" fontFamily="Arial, sans-serif" fontSize="24" fontWeight="bold" fill="#000000">Grady</text>
         </svg>
-        <SidebarToggle $isCollapsed={isCollapsed} onClick={toggleSidebar}>
+        <SidebarToggle $isCollapsed={isCollapsed} onClick={toggleSidebar} aria-label="Toggle sidebar">
           <FontAwesomeIcon icon={faChevronLeft} />
         </SidebarToggle>
       </SidebarHeader>
