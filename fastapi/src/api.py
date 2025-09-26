@@ -57,7 +57,7 @@ class OpenSearchAPI(FastAPI):
         )
         self.add_api_route("/feedback", self.feedback, methods=["POST"])
         self.add_api_route(
-            "/conversation-history/{user_id}",
+            "/conversations/{user_id}",
             self.get_conversation_history,
             methods=["GET"],
         )
