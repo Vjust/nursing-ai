@@ -69,13 +69,13 @@ The application will be available at http://localhost:8080.
 1. Build the Docker image:
 
 ```bash
-docker build -t grady-nurse-chatbot .
+docker build -t chatbot-frontend .
 ```
 
 2. Run the container:
 
 ```bash
-docker run -p 8080:80 -d grady-nurse-chatbot
+docker run -p 8080:80 -d chatbot-frontend
 ```
 
 The application will be available at http://localhost:8080.
@@ -93,7 +93,7 @@ For AWS deployment, you can use:
 1. Create an ECR repository:
 
 ```bash
-aws ecr create-repository --repository-name grady-nurse-chatbot
+aws ecr create-repository --repository-name chatbot-frontend
 ```
 
 2. Authenticate Docker to your ECR registry:
@@ -105,13 +105,13 @@ aws ecr get-login-password | docker login --username AWS --password-stdin <your-
 3. Tag your Docker image:
 
 ```bash
-docker tag grady-nurse-chatbot:latest <your-aws-account-id>.dkr.ecr.<region>.amazonaws.com/grady-nurse-chatbot:latest
+docker tag chatbot-frontend:latest <your-aws-account-id>.dkr.ecr.<region>.amazonaws.com/chatbot-frontend:latest
 ```
 
 4. Push the image to ECR:
 
 ```bash
-docker push <your-aws-account-id>.dkr.ecr.<region>.amazonaws.com/grady-nurse-chatbot:latest
+docker push <your-aws-account-id>.dkr.ecr.<region>.amazonaws.com/chatbot-frontend:latest
 ```
 
 5. Create an ECS cluster, task definition, and service using the AWS Console or CLI to deploy your container.
