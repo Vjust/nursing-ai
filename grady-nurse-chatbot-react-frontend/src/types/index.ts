@@ -1,5 +1,6 @@
 export interface Message {
   id: string;
+  conversation_id?: string;
   text: string;
   sender: 'user' | 'system';
   timestamp: Date;

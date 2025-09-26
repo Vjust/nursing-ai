@@ -20,13 +20,26 @@ import {
 const Message: React.FC<MessageProps> = ({ message }) => {
   const isUser = message.sender === 'user';
   const [feedback, setFeedback] = useState<'like' | 'dislike' | null>(null);
-  
-  const handleFeedback = (type: 'like' | 'dislike') => {
+
+  const handleFeedback = async (type: 'like' | 'dislike') => {
     setFeedback(prev => prev === type ? null : type);
-    // Here you would typically send the feedback to a backend API
-    console.log(`User ${type}d message: ${message.id}`);
+    // Send feedback to FastAPI backend
+    try {
+      await fetch('http://localhost:8000/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conversation_id: message.conversation_id ?? message.id,
+          user_id: 'frontend_user',
+          feedback: type === 'like' ? 1 : -1
+        })
+      });
+    } catch (err) {
+      // Optionally show error to user
+      console.error('Failed to send feedback:', err);
+    }
   };
-  
+
   return (
     <MessageWrapper $isUser={isUser}>
       <MessageAvatar $isUser={isUser}>
@@ -43,10 +56,10 @@ const Message: React.FC<MessageProps> = ({ message }) => {
             <CitationLinks>
               <strong>Sources: </strong>
               {message.citations.map((citation, index) => (
-                <CitationLink 
-                  key={citation.id} 
-                  href={citation.url} 
-                  target="_blank" 
+                <CitationLink
+                  key={citation.id}
+                  href={citation.url}
+                  target="_blank"
                   rel="noopener noreferrer"
                 >
                   [{index + 1}] {citation.title}
@@ -57,15 +70,15 @@ const Message: React.FC<MessageProps> = ({ message }) => {
         </MessageText>
         {!isUser && (
           <MessageFeedback>
-            <FeedbackButton 
-              $active={feedback === 'like'} 
+            <FeedbackButton
+              $active={feedback === 'like'}
               onClick={() => handleFeedback('like')}
               title="This was helpful"
             >
               <FontAwesomeIcon icon={faThumbsUp} />
             </FeedbackButton>
-            <FeedbackButton 
-              $active={feedback === 'dislike'} 
+            <FeedbackButton
+              $active={feedback === 'dislike'}
               onClick={() => handleFeedback('dislike')}
               title="This was not helpful"
             >
