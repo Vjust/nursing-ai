@@ -1,9 +1,12 @@
 import logging
 import os
+import urllib.parse
 from datetime import datetime
 from typing import Any, Dict, List
 
-from opensearchpy import OpenSearch, helpers
+import boto3
+from aws_requests_auth.aws_auth import AWSRequestsAuth
+from opensearchpy import OpenSearch, RequestsHttpConnection, helpers
 from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
@@ -11,28 +14,59 @@ logger = logging.getLogger(__name__)
 
 class OpenSearchService:
     def __init__(self):
-        self.opensearch_endpoint = os.getenv(
-            "OPENSEARCH_ENDPOINT", "http://opensearch:9200"
-        )
-        self.username = os.getenv("OPENSEARCH_USERNAME", "admin")
-        self.password = os.getenv("OPENSEARCH_PASSWORD", "admin")
-        self.index_name = "rag_documents"
-        self.vector_dimension = int(os.getenv("VECTOR_DIMENSION", 1536))
-
-        if not self.opensearch_endpoint:
-            raise ValueError("OPENSEARCH_ENDPOINT environment variable is required")
-
-        # Initialize OpenSearch client
-        self.client = OpenSearch(
-            hosts=[self.opensearch_endpoint],
-            http_auth=(self.username, self.password),
-            use_ssl=True,
-            verify_certs=False,  # Set to True in production with proper certificates
-            ssl_show_warn=False,
-        )
-
-        # Initialize sentence transformer for embeddings
+        self.client = self.create_client()
         self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+        self.index_name = os.getenv("OPENSEARCH_INDEX")
+        self.vector_dimension = 384  # Dimension for 'all-MiniLM-L6-v2' model
+
+    def create_client(self):
+        """
+        Create and return an OpenSearch client with enhanced error handling
+        """
+        try:
+            credentials = boto3.Session().get_credentials()
+            if not credentials:
+                raise ValueError("Unable to retrieve AWS credentials")
+
+            frozen_creds = credentials.get_frozen_credentials()
+            endpoint = os.getenv("OPENSEARCH_ENDPOINT")
+            host = urllib.parse.urlparse(endpoint).hostname
+            region = os.getenv("AWS_REGION", "us-east-1")
+
+            if not host:
+                raise ValueError(f"Invalid endpoint URL: {endpoint}")
+
+            logger.info(f"Creating OpenSearch client for host: {host}")
+
+            awsauth = AWSRequestsAuth(
+                aws_access_key=frozen_creds.access_key,
+                aws_secret_access_key=frozen_creds.secret_key,
+                aws_token=frozen_creds.token,
+                aws_host=host,
+                aws_region=region,
+                aws_service="es",
+            )
+
+            client = OpenSearch(
+                hosts=[{"host": host, "port": 443}],
+                http_auth=awsauth,
+                use_ssl=True,
+                verify_certs=True,
+                connection_class=RequestsHttpConnection,
+                timeout=30,
+                max_retries=3,
+                retry_on_timeout=True,
+            )
+
+            # Test the connection
+            info = client.info()
+            logger.info(f"Connected to OpenSearch cluster: {info['version']['number']}")
+
+            return client
+
+        except Exception as e:
+            logger.error(f"Failed to create OpenSearch client: {str(e)}")
+            raise e
 
     async def initialize_index(self):
         """Create the OpenSearch index with proper mappings for vector search"""

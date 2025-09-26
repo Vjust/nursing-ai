@@ -3,7 +3,13 @@ import os
 from typing import Any, Dict, List, Optional
 
 import openai
+from openai.types.chat import (
+    ChatCompletionAssistantMessageParam,
+    ChatCompletionSystemMessageParam,
+    ChatCompletionUserMessageParam,
+)
 from src.models.document import ChatMessage, ChatResponse, SearchResult
+from src.services.dynamodb_service import DynamoDBService
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +29,14 @@ class RAGService:
         self.temperature = 0.7
         self.model = "gpt-oss-20b"
 
+        # DynamoDB logger
+        self.dynamodb_logger = DynamoDBService()
+
     async def generate_response(
-        self, question: str, chat_history: Optional[List[ChatMessage]] = None
+        self,
+        question: str,
+        chat_history: Optional[List[ChatMessage]] = None,
+        user_id: str = "default_user",
     ) -> ChatResponse:
         """Generate a RAG-based response using document context"""
         try:
@@ -35,7 +47,10 @@ class RAGService:
 
             if not search_results:
                 return ChatResponse(
-                    answer="Not enough information. Please upload documents.",
+                    answer=(
+                        "I don't have enough information to answer your question. "
+                        "Please upload some documents first."
+                    ),
                     sources=[],
                     confidence=0.0,
                 )
@@ -69,6 +84,10 @@ class RAGService:
             # Calculate confidence based on search scores
             confidence = self._calculate_confidence(search_results)
 
+            # Log chat question and response to DynamoDB
+            self.dynamodb_logger.insert_conversation(
+                question, sources, response, user_id=user_id
+            )
             return ChatResponse(answer=response, sources=sources, confidence=confidence)
 
         except Exception as e:
@@ -110,23 +129,47 @@ class RAGService:
         """Generate response using OpenAI API"""
         try:
             # Prepare system message
-            system_message = f"""You are a helpful AI assistant that answers questions based on the provided document context.
-            Use only the information from the context to answer questions. If the context doesn't contain enough information
-            to answer the question, say so clearly. Always cite the source documents when providing information.
+            system_message = (
+                "You are a helpful AI assistant that answers questions "
+                "based on the provided document context. "
+                "Use only the information from the context to answer questions. "
+                "If the context doesn't contain enough information to answer the "
+                "question, "
+                "say so clearly. "
+                "Always cite the source documents when providing information.\n\n"
+                f"Context: \n{context}"
+            )
 
-            Context: {context}"""
-
-            # Prepare messages
-            messages = [{"role": "system", "content": system_message}]
-
-            # Add conversation history
-            messages.extend(conversation_history)
-
-            # Add current question
-            messages.append({"role": "user", "content": question})
+            # Prepare messages as List[ChatCompletionMessageParam] for OpenAI API
+            messages: list = [
+                ChatCompletionSystemMessageParam(role="system", content=system_message)
+            ]
+            for msg in conversation_history:
+                if msg["role"] == "system":
+                    messages.append(
+                        ChatCompletionSystemMessageParam(
+                            role="system", content=msg["content"]
+                        )
+                    )
+                elif msg["role"] == "user":
+                    messages.append(
+                        ChatCompletionUserMessageParam(
+                            role="user", content=msg["content"]
+                        )
+                    )
+                elif msg["role"] == "assistant":
+                    messages.append(
+                        ChatCompletionAssistantMessageParam(
+                            role="assistant", content=msg["content"]
+                        )
+                    )
+                # Skip 'tool' and 'function' roles for strict type compliance
+            messages.append(
+                ChatCompletionUserMessageParam(role="user", content=question)
+            )
 
             # Call OpenAI API
-            response = openai.ChatCompletion.create(
+            response = openai.chat.completions.create(
                 model=self.model,
                 messages=messages,
                 temperature=self.temperature,
@@ -135,15 +178,12 @@ class RAGService:
                 frequency_penalty=0.1,
                 presence_penalty=0.1,
             )
+            content = response.choices[0].message.content
+            return content.strip() if content else ""
 
-            return response.choices[0].message.content.strip()
-
-        except openai.error.OpenAIError as e:
+        except Exception as e:
             logger.error(f"OpenAI API error: {e}")
             raise Exception(f"Failed to generate response from OpenAI: {e}")
-        except Exception as e:
-            logger.error(f"Error generating LLM response: {e}")
-            raise Exception(f"Failed to generate response: {e}")
 
     def _calculate_confidence(self, search_results: List[Dict[str, Any]]) -> float:
         """Calculate confidence score based on search results"""
@@ -179,11 +219,15 @@ class RAGService:
             context = self._prepare_context(document_chunks)
 
             # Generate summary
-            system_message = f"""You are a helpful AI assistant that creates concise summaries of documents.
-            Create a clear and informative summary of the following document content.
-            Document content: {context}"""
+            system_message = (
+                "You are a helpful AI assistant that creates concise summaries of "
+                "documents. "
+                "Create a clear and informative summary of the following document "
+                "content.\n\n"
+                f"Document content: \n{context}"
+            )
 
-            response = openai.ChatCompletion.create(
+            response = openai.chat.completions.create(
                 model=self.model,
                 messages=[
                     {"role": "system", "content": system_message},
@@ -195,18 +239,28 @@ class RAGService:
                 temperature=0.3,
                 max_tokens=300,
             )
-
-            return response.choices[0].message.content.strip()
+            content = response.choices[0].message.content
+            return content.strip() if content else ""
 
         except Exception as e:
             logger.error(f"Error generating document summary: {e}")
             raise Exception(f"Failed to generate summary: {e}")
 
-    async def answer_with_sources(self, question: str) -> Dict[str, Any]:
+    async def answer_with_sources(
+        self,
+        question: str,
+        chat_history: Optional[List[ChatMessage]] = None,
+        user_id: str = "default_user",
+    ) -> Dict[str, Any]:
         """Generate answer with detailed source information"""
         try:
             # Get RAG response
-            rag_response = await self.generate_response(question)
+            if chat_history is not None:
+                rag_response = await self.generate_response(
+                    question, chat_history=chat_history, user_id=user_id
+                )
+            else:
+                rag_response = await self.generate_response(question, user_id=user_id)
 
             # Prepare detailed source information
             detailed_sources = []
@@ -224,6 +278,7 @@ class RAGService:
             return {
                 "answer": rag_response.answer,
                 "sources": detailed_sources,
+                "user_id": user_id,
                 "confidence": rag_response.confidence,
                 "timestamp": rag_response.timestamp,
             }

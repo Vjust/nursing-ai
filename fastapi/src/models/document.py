@@ -60,6 +60,8 @@ class ChatResponse(BaseModel):
     sources: List[SearchResult] = Field(default=[], description="Source documents used")
     confidence: float = Field(..., description="Confidence score of the answer")
     timestamp: datetime = Field(default_factory=datetime.utcnow)
+    processing_time: str = "under_30s"
+    model: str = "rag-system"
 
 
 class HealthCheck(BaseModel):
