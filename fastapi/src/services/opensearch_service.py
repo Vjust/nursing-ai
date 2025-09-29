@@ -86,9 +86,12 @@ class OpenSearchService:
                 )
                 raise Exception("OpenSearch client is not initialized")
             # Test the connection
+            if self.client is None:
+                logger.error("OpenSearch client is not initialized before info() call.")
+                raise Exception("OpenSearch client is not initialized")
             try:
                 info = await asyncio.get_event_loop().run_in_executor(
-                    None, self.client.info
+                    None, lambda: self.client.info()
                 )
                 logger.info(
                     f"Connected to OpenSearch cluster: {info['version']['number']}"
@@ -98,8 +101,13 @@ class OpenSearchService:
                 raise Exception(f"Failed to connect to OpenSearch cluster: {e}")
 
             # Check if index exists
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized before indices.exists() call."
+                )
+                raise Exception("OpenSearch client is not initialized")
             exists = await asyncio.get_event_loop().run_in_executor(
-                None, lambda: self.client.indices.exists(self.index_name)
+                None, lambda: self.client.indices.exists(index=self.index_name)
             )
             if not exists:
                 # Define index mapping
@@ -132,7 +140,10 @@ class OpenSearchService:
 
                 # Create index
                 await asyncio.get_event_loop().run_in_executor(
-                    None, self.client.indices.create, self.index_name, mapping
+                    None,
+                    lambda: self.client.indices.create(
+                        index=self.index_name, body=mapping
+                    ),
                 )
                 logger.info(f"Created OpenSearch index: {self.index_name}")
             else:
