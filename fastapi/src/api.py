@@ -79,20 +79,33 @@ class OpenSearchAPI(FastAPI):
             return response
 
     async def startup_event(self):
-        """Initialize services on startup"""
+        """Initialize services on startup with timeout and error handling"""
         try:
-            await self.opensearch_service.initialize_index()
+            await asyncio.wait_for(
+                self.opensearch_service.initialize_index(), timeout=10
+            )
             print("✅ OpenSearch index initialized successfully")
+        except asyncio.TimeoutError:
+            print("❌ OpenSearch index initialization timed out (10s)")
         except Exception as e:
             print(f"❌ Error initializing OpenSearch: {e}")
 
     async def shutdown_event(self):
         """Shutdown services on shutdown"""
         try:
-            await self.opensearch_service.clear_index()
-            print("✅ OpenSearch index cleared successfully")
+            # Check if OpenSearch is healthy before clearing index
+            opensearch_healthy = False
+            try:
+                opensearch_healthy = await self.opensearch_service.health_check()
+            except Exception:
+                opensearch_healthy = False
+            if opensearch_healthy:
+                await self.opensearch_service.clear_index()
+                print("✅ OpenSearch index cleared successfully")
+            else:
+                print("⚠️ OpenSearch not healthy, skipping index clear on shutdown")
         except Exception as e:
-            print(f"❌ Error clearing OpenSearch index: {e}")
+            print(f"❌ Error during shutdown: {e}")
 
     async def root(self):
         """

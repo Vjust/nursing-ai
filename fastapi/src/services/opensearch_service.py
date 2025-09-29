@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import urllib.parse
@@ -10,11 +11,20 @@ from opensearchpy import OpenSearch, RequestsHttpConnection, helpers
 from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
+# Suppress logs from SentenceTransformer and boto3 credential loading
+logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
+logging.getLogger("botocore.credentials").setLevel(logging.WARNING)
 
 
 class OpenSearchService:
+    def ensure_client(self):
+        if self.client is None:
+            self.client = self.create_client()
+
     def __init__(self):
-        self.client = self.create_client()
+        # Only set up config, do NOT connect to OpenSearch here
+        self.host = os.getenv("OPENSEARCH_HOST")
+        self.client = None
         self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
         self.index_name = os.getenv("OPENSEARCH_INDEX")
         self.vector_dimension = 384  # Dimension for 'all-MiniLM-L6-v2' model
@@ -34,9 +44,9 @@ class OpenSearchService:
             region = os.getenv("AWS_REGION", "us-east-1")
 
             if not host:
-                raise ValueError(f"Invalid endpoint URL: {endpoint}")
+                raise ValueError("Invalid endpoint URL")
 
-            logger.info(f"Creating OpenSearch client for host: {host}")
+            logger.info("Creating OpenSearch client for host")
 
             awsauth = AWSRequestsAuth(
                 aws_access_key=frozen_creds.access_key,
@@ -58,10 +68,7 @@ class OpenSearchService:
                 retry_on_timeout=True,
             )
 
-            # Test the connection
-            info = client.info()
-            logger.info(f"Connected to OpenSearch cluster: {info['version']['number']}")
-
+            # Test the connection (move to async initialize_index)
             return client
 
         except Exception as e:
@@ -71,8 +78,30 @@ class OpenSearchService:
     async def initialize_index(self):
         """Create the OpenSearch index with proper mappings for vector search"""
         try:
+            # Connect to OpenSearch here, with timeout and error handling
+            self.ensure_client()
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized; cannot initialize index."
+                )
+                raise Exception("OpenSearch client is not initialized")
+            # Test the connection
+            try:
+                info = await asyncio.get_event_loop().run_in_executor(
+                    None, self.client.info
+                )
+                logger.info(
+                    f"Connected to OpenSearch cluster: {info['version']['number']}"
+                )
+            except Exception as e:
+                logger.error(f"Failed to connect to OpenSearch cluster: {e}")
+                raise Exception(f"Failed to connect to OpenSearch cluster: {e}")
+
             # Check if index exists
-            if not self.client.indices.exists(index=self.index_name):
+            exists = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: self.client.indices.exists(self.index_name)
+            )
+            if not exists:
                 # Define index mapping
                 mapping = {
                     "mappings": {
@@ -102,7 +131,9 @@ class OpenSearchService:
                 }
 
                 # Create index
-                self.client.indices.create(index=self.index_name, body=mapping)
+                await asyncio.get_event_loop().run_in_executor(
+                    None, self.client.indices.create, self.index_name, mapping
+                )
                 logger.info(f"Created OpenSearch index: {self.index_name}")
             else:
                 logger.info(f"OpenSearch index already exists: {self.index_name}")
@@ -121,6 +152,7 @@ class OpenSearchService:
     ):
         """Index document chunks with embeddings"""
         try:
+            self.ensure_client()
             # Generate embeddings for chunks
             embeddings = self.embedding_model.encode(chunks)
 
@@ -163,6 +195,12 @@ class OpenSearchService:
     ) -> List[Dict[str, Any]]:
         """Search documents using vector similarity"""
         try:
+            self.ensure_client()
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized; cannot search documents."
+                )
+                raise Exception("OpenSearch client is not initialized")
             # Generate query embedding
             query_embedding = self.embedding_model.encode([query])[0]
 
@@ -215,6 +253,12 @@ class OpenSearchService:
     async def delete_document(self, document_id: str) -> bool:
         """Delete all chunks for a specific document"""
         try:
+            self.ensure_client()
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized; cannot delete document."
+                )
+                raise Exception("OpenSearch client is not initialized")
             # Delete by query
             delete_body = {"query": {"term": {"document_id": document_id}}}
 
@@ -222,7 +266,7 @@ class OpenSearchService:
                 index=self.index_name, body=delete_body
             )
 
-            deleted_count = response["deleted"]
+            deleted_count = response.get("deleted", 0)
             logger.info(f"Deleted {deleted_count} chunks for document {document_id}")
             return True
 
@@ -233,6 +277,12 @@ class OpenSearchService:
     async def get_document_stats(self) -> Dict[str, Any]:
         """Get statistics about indexed documents"""
         try:
+            self.ensure_client()
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized; cannot get document stats."
+                )
+                raise Exception("OpenSearch client is not initialized")
             # Get index stats
             stats = self.client.indices.stats(index=self.index_name)
 
@@ -265,6 +315,12 @@ class OpenSearchService:
     async def health_check(self) -> bool:
         """Check if OpenSearch service is healthy"""
         try:
+            self.ensure_client()
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized; cannot perform health check."
+                )
+                return False
             # Check cluster health
             health = self.client.cluster.health()
             return health["status"] in ["green", "yellow"]
@@ -275,6 +331,12 @@ class OpenSearchService:
     async def clear_index(self):
         """Clear all documents from the index"""
         try:
+            self.ensure_client()
+            if self.client is None:
+                logger.error(
+                    "OpenSearch client is not initialized; cannot clear index."
+                )
+                raise Exception("OpenSearch client is not initialized")
             self.client.indices.delete(index=self.index_name)
             logger.info(f"Deleted index: {self.index_name}")
         except Exception as e:
