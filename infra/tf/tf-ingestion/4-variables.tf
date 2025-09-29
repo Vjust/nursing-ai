@@ -76,8 +76,3 @@ variable "chatbot_conversations_table_name" {
   description = "Chatbot conversations DynamoDB table name"
   type        = string
 }
-
-variable "chatbot_feedback_table_name" {
-  description = "Chatbot feedback DynamoDB table name"
-  type        = string
-}

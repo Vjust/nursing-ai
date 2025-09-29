@@ -4,6 +4,7 @@ import App from './App';
 
 beforeAll(() => {
   window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 // Basic render test

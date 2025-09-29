@@ -227,7 +227,7 @@ def test_get_conversation_history(client):
     with patch.object(DynamoDBService, "__init__", return_value=None), patch.object(
         DynamoDBService, "get_conversation_history", return_value=mock_history
     ):
-        response = client.get(f"/conversation-history/{user_id}")
+        response = client.get(f"/conversations/{user_id}")
         assert response.status_code == 200
         data = response.json()
         assert data["user_id"] == user_id

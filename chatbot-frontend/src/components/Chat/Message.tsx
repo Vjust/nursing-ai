@@ -30,7 +30,7 @@ const Message: React.FC<MessageProps> = ({ message }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           conversation_id: message.conversation_id ?? message.id,
-          user_id: 'frontend_user',
+          user_id: message.sender ?? 'default_user',
           feedback: type === 'like' ? 1 : -1
         })
       });
@@ -47,7 +47,7 @@ const Message: React.FC<MessageProps> = ({ message }) => {
       </MessageAvatar>
       <MessageBubble $isUser={isUser}>
         <MessageInfo>
-          <MessageSender>{isUser ? 'You' : 'Grady Assistant'}</MessageSender>
+          <MessageSender>{isUser ? message.sender : 'Grady Assistant'}</MessageSender>
           <MessageTime $isUser={isUser}>{formatDate(message.timestamp)}</MessageTime>
         </MessageInfo>
         <MessageText>
