@@ -1,9 +1,10 @@
 
 terraform {
   backend "s3" {
-    bucket       = "nursing-ai-tfstate"
-    key          = "ECR/terraform-tfstate-file"
-    use_lockfile = "true"
-    region       = "us-east-1"
+    bucket         = "nursing-ai-tfstate"
+    key            = "dev01/ecr/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "nursing-ai-tfstate-locks"
+    encrypt        = true
   }
 }
