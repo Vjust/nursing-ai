@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from src.api import app
+from src.models.document import ChatResponse
 
 from fastapi.testclient import TestClient
 
@@ -27,8 +28,6 @@ def test_health_check_endpoint(client):
         new=AsyncMock(
             return_value={
                 "status": "healthy",
-                "services": {"opensearch": "healthy"},
-                "timestamp": "2024-01-01T00:00:00",
             }
         ),
     ):
@@ -36,50 +35,38 @@ def test_health_check_endpoint(client):
         assert response.status_code == 200
         data = response.json()
         assert "status" in data
-        assert "services" in data
-        assert "timestamp" in data
 
 
 def test_chat_endpoint_success(client):
     chat_data = {"question": "What is the main topic?"}
     with patch.object(
-        app,
-        "generate_response",
+        app.rag_service,
+        "answer_with_sources",
         new=AsyncMock(
-            return_value={
-                "status": "success",
-                "question": "What is the main topic?",
-                "response": "Test response",
-                "timestamp": "2024-01-01T00:00:00",
-                "model": "rag-system",
-            }
+            return_value=ChatResponse(
+                answer="Test response",
+                sources=[],
+                confidence=1.0,
+                timestamp="2024-01-01T00:00:00",
+                processing_time="0.123s",
+                model="rag-system",
+            )
         ),
     ):
         response = client.post("/chat", json=chat_data)
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "success"
-        assert data["question"] == "What is the main topic?"
-        assert data["response"] == "Test response" or isinstance(data["response"], dict)
+        assert data["answer"] == "Test response"
+        assert "processing_time" in data
+        assert data["model"] == "rag-system"
+        assert data["confidence"] == 1.0
+        assert data["processing_time"].endswith("s")
 
 
 def test_chat_endpoint_missing_question(client):
     chat_data = {}
-    from fastapi import HTTPException
-
-    with patch.object(
-        app,
-        "generate_response",
-        new=AsyncMock(
-            side_effect=HTTPException(
-                status_code=400, detail="Question is required and cannot be empty"
-            )
-        ),
-    ):
-        response = client.post("/chat", json=chat_data)
-        assert response.status_code == 400
-        data = response.json()
-        assert data["detail"] == "Question is required and cannot be empty"
+    response = client.post("/chat", json=chat_data)
+    assert response.status_code == 422
 
 
 def test_cors_headers(client):

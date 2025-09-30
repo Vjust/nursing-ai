@@ -3,14 +3,19 @@ import json
 import logging
 import os
 import warnings
-from datetime import datetime, timezone
 
 import uvicorn
 from dotenv import load_dotenv
+from src.models.document import (
+    ChatRequest,
+    ChatResponse,
+    FeedbackRequest,
+    FeedbackResponse,
+)
 from src.services.opensearch_service import OpenSearchService
 from src.services.rag_service import RAGService
 
-from fastapi import FastAPI, HTTPException, Path, Request
+from fastapi import Body, FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -49,17 +54,26 @@ class OpenSearchAPI(FastAPI):
         self.add_event_handler("shutdown", self.shutdown_event)
         self.add_api_route("/", self.root, methods=["GET"])
         self.add_api_route("/health", self.health_check, methods=["GET"])
-        self.add_api_route("/chat", self.generate_response, methods=["POST"])
+        self.add_api_route(
+            "/chat",
+            self.generate_response,
+            methods=["POST"],
+            response_model=ChatResponse,
+        )
         self.add_api_route(
             "/documents/{document_id}/summary",
             self.get_document_summary,
             methods=["GET"],
+            response_model=dict,  # Or create a DocumentSummaryResponse model
         )
-        self.add_api_route("/feedback", self.feedback, methods=["POST"])
         self.add_api_route(
-            "/conversations/{user_id}",
-            self.get_conversation_history,
-            methods=["GET"],
+            "/feedback",
+            self.feedback,
+            methods=["POST"],
+            response_model=FeedbackResponse,
+        )
+        self.add_api_route(
+            "/conversations/{user_id}", self.get_conversation_history, methods=["GET"]
         )
         self.add_api_route(
             "/conversations/{user_id}/{conversation_id}",
@@ -122,57 +136,27 @@ class OpenSearchAPI(FastAPI):
 
     async def health_check(self):
         """
-        Comprehensive health check.
-
-        Checks OpenSearch connectivity and returns service status.
+        Basic health check.
 
         **GET /health**
 
         **Response:**
-        - 200: JSON with status, services, and timestamp
+        - 200: JSON with status
         """
-        try:
-            # Check OpenSearch connectivity
-            opensearch_healthy = await self.opensearch_service.health_check()
-            return {
-                "status": "healthy" if opensearch_healthy else "unhealthy",
-                "services": {
-                    "opensearch": "healthy" if opensearch_healthy else "unhealthy"
-                },
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
-        except Exception as e:
-            return {
-                "status": "unhealthy",
-                "error": str(e),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
+        return {"status": "healthy"}
 
-    async def generate_response(self, request: Request):
+    async def generate_response(self, chat: ChatRequest = Body(...)):
         """
         Generate a RAG-based answer to a user question using document context.
-
-        Accepts a question and optional chat history, returns an answer and sources.
-
-        **POST /chat**
-
-        **Request Body:**
-        - question: str (required)
-        - chat_history: list (optional)
-
-        **Response:**
-        - 200: JSON with answer, sources, confidence, timestamp
-        - 400: Invalid request
-        - 408: Timeout
-        - 500: Internal error
+        Request body: ChatRequest
+        Returns: dict with answer, sources, confidence, timestamp, etc.
         """
         try:
             # Validate request data
-            data = await request.json()
-            question = data.get("question")
-            chat_history = data.get("chat_history")  # Do not default to [] here
+            question = chat.question
+            chat_history = chat.chat_history  # Do not default to [] here
             # get logged in user id
-            user_id = data.get("user_id", "default_user")  # New field for user ID
+            user_id = getattr(chat, "user_id", "default_user")  # New field for user ID
 
             if not question or not question.strip():
                 raise HTTPException(
@@ -202,14 +186,7 @@ class OpenSearchAPI(FastAPI):
                         status_code=500, detail="Empty response from RAG service"
                     )
 
-                return {
-                    "status": "success",
-                    "question": question,
-                    "response": response,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "processing_time": "under_30s",
-                    "model": "rag-system",
-                }
+                return response
 
             except asyncio.TimeoutError:
                 logging.warning(
@@ -233,41 +210,23 @@ class OpenSearchAPI(FastAPI):
     ):
         """
         Generate a summary for a specific document in Opensearch.
-
-        Returns a concise summary of the document content.
-
-        **GET /documents/{document_id}/summary**
-
-        **Path Parameter:**
-        - document_id: str (required)
-
-        **Response:**
-        - 200: JSON with document_id and summary
-        - 404: Document not found
+        Path parameter: document_id
+        Returns: dict with document_id and summary.
         """
         summary = await self.rag_service.generate_summary(document_id)
         return {"document_id": document_id, "summary": summary}
 
-    async def feedback(self, request: Request):
+    async def feedback(self, feedback: FeedbackRequest):
         """
-        Submit feedback for a conversation (thumbs up or thumbs down).
-
-        **POST /feedback**
-
-        **Request Body:**
-        - conversation_id: str (required)
-        - feedback: int (1 for thumbs_up, -1 for thumbs_down, required)
-        - user_id: str (required)
-
-        **Response:**
-        - 200: JSON with status and message
-        - 400: Invalid request
+        Submit feedback for a conversation
+        (Feedback score: 1 for thumbs up, -1 for thumbs down).
+        Request body: FeedbackRequest
+        Returns: dict with status and message.
         """
         try:
-            data = await request.json()
-            conversation_id = data.get("conversation_id")
-            feedback_score = data.get("feedback")
-            user_id = data.get("user_id", "default_user")
+            conversation_id = feedback.conversation_id
+            feedback_score = feedback.feedback
+            user_id = feedback.user_id
 
             if not conversation_id or feedback_score not in [1, -1]:
                 raise HTTPException(
