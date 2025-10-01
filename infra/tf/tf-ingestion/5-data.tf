@@ -135,22 +135,22 @@ data "archive_file" "opensearch_upload" {
 
 ### Opensearch Test ############################
 
-resource "null_resource" "copy_opensearch_test" {
+resource "null_resource" "copy_opensearch_manager" {
   triggers = {
     always_run = timestamp()
   }
   provisioner "local-exec" {
     command = <<EOT
-      rsync -a ../../../ingestion/stepfunction/src/opensearch_test.py ${path.module}/lambdas/opensearch_test/
-      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/opensearch_test/
+      rsync -a ../../../ingestion/stepfunction/src/opensearch_manager.py ${path.module}/lambdas/opensearch_manager/
+      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/opensearch_manager/
     EOT
   }
 }
-data "archive_file" "opensearch_test" {
+data "archive_file" "opensearch_manager" {
   type        = "zip"
-  source_dir  = "${path.module}/lambdas/opensearch_test"
-  output_path = "${path.module}/lambdas/opensearch_test.zip"
-  depends_on  = [null_resource.copy_opensearch_test]
+  source_dir  = "${path.module}/lambdas/opensearch_manager"
+  output_path = "${path.module}/lambdas/opensearch_manager.zip"
+  depends_on  = [null_resource.copy_opensearch_manager]
 }
 
 

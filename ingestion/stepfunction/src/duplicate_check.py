@@ -2,18 +2,19 @@
 Duplicate Detection Lambda Function
 Checks for duplicate files using checksum validation
 """
-import json
 import logging
-from typing import Dict, Any, List
+from typing import Dict, Any
 from utils import (
-    get_environment_variables,
-    check_duplicate_file,
     log_to_dynamodb,
     create_response
 )
+import os
+import boto3
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+dynamodb = boto3.resource('dynamodb')
+
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
@@ -34,7 +35,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     }
     """
     try:
-        env_vars = get_environment_variables()
         files = event.get('files', [])
 
         logger.info(f"Starting duplicate check for {len(files)} files")
@@ -47,10 +47,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             checksum = file_data['checksum']
 
             try:
-                # Check if file already exists
-                is_duplicate = check_duplicate_file(env_vars['DYNAMODB_TABLE_NAME'], checksum)
-
-                if is_duplicate:
+                if is_duplicate(file_key,checksum):
                     duplicate_files.append({
                         'key': file_key,
                         'checksum': checksum,
@@ -59,7 +56,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
                     # Log duplicate detection
                     log_to_dynamodb(
-                        env_vars['DYNAMODB_TABLE_NAME'],
+                        os.environ['DYNAMODB_TABLE_NAME'],
                         'duplicate_check',
                         'duplicate_found',
                         file_key,
@@ -84,7 +81,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
                     # Log unique file
                     log_to_dynamodb(
-                        env_vars['DYNAMODB_TABLE_NAME'],
+                        os.environ['DYNAMODB_TABLE_NAME'],
                         'duplicate_check',
                         'unique_file',
                         file_key,
@@ -98,7 +95,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             except Exception as e:
                 logger.error(f"Error checking duplicate for file {file_key}: {str(e)}")
                 log_to_dynamodb(
-                    env_vars['DYNAMODB_TABLE_NAME'],
+                    os.environ['DYNAMODB_TABLE_NAME'],
                     'duplicate_check',
                     'error',
                     file_key,
@@ -115,20 +112,23 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     'folder': file_data.get('folder', '')
                 })
 
-        logger.info(f"~~~~~~~~~~~ Before return 200. Duplicate check completed: {len(unique_files)} unique, {len(duplicate_files)} duplicates")
+        logger.info(f"~~~~~~~~~~~ Before return 200. Duplicate check completed: \
+                    {len(unique_files)} unique, {len(duplicate_files)} duplicates")
 
-        return create_response(200,
-            json.dumps({
-            'status': 'success',
-            'message': f'Found {len(unique_files)} unique files and {len(duplicate_files)} duplicates',
-            'unique_files': unique_files,
-            'duplicate_files': duplicate_files,
-            'summary': {
-                'total_files': len(files),
-                'unique_count': len(unique_files),
-                'duplicate_count': len(duplicate_files)
-            }
-        }))
+        result = {
+                    'status': 'success',
+                    'message': f'Found {len(unique_files)} \
+                        unique files and {len(duplicate_files)} duplicates',
+                    'unique_files': unique_files,
+                    'duplicate_files': duplicate_files,
+                    'summary': {
+                        'total_files': len(files),
+                        'unique_count': len(unique_files),
+                        'duplicate_count': len(duplicate_files)
+                    }
+        }
+
+        return create_response(200, result)
 
     except Exception as e:
         logger.error(f"Error in duplicate check handler: {str(e)}")
@@ -136,6 +136,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             'status': 'error',
             'message': str(e)
         })
+
 
 def validate_file_integrity(file_data: Dict[str, Any]) -> bool:
     """
@@ -157,4 +158,25 @@ def validate_file_integrity(file_data: Dict[str, Any]) -> bool:
 
     except Exception as e:
         logger.error(f"Error validating file integrity: {str(e)}")
+        return False
+
+def is_duplicate(file_key: str, checksum: str) -> bool:
+    """Check if file with given checksum already exists and was successfully processed"""
+    try:
+        table = dynamodb.Table(os.environ['DYNAMODB_TABLE_NAME'])
+
+        response = table.get_item(
+            Key={
+                'checksum': checksum,
+                'filename': file_key
+            }
+        )
+        is_duplicate = 'Item' in response
+
+        logger.info(f"Checking duplicate for {file_key} \
+                     with checksum {checksum}: {is_duplicate}")
+        return is_duplicate
+
+    except Exception as e:
+        logger.error(f"Failed to check for duplicate file: {str(e)}")
         return False

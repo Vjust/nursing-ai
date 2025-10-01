@@ -1,17 +1,15 @@
 import uuid
 from datetime import datetime
-
+import os
 import boto3
+from boto3.dynamodb.table import Table
 from boto3.dynamodb.conditions import Key
 
 
 class DynamoDBService:
-    def __init__(
-        self,
-        chatbot_conversations_table_name: str = "chatbot_conversations_table_name",
-    ):
+    def __init__(self):
         self.dynamodb = boto3.resource("dynamodb")
-        self.conversation_table = self.dynamodb.Table(chatbot_conversations_table_name)
+        self.conversation_table = Table(os.environ["CONVERSATIONS_TABLE_NAME"])
 
     def insert_conversation(
         self, question: str, sources: list, response: str, user_id: str = "default_user"

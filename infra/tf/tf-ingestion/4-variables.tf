@@ -76,3 +76,9 @@ variable "chatbot_conversations_table_name" {
   description = "Chatbot conversations DynamoDB table name"
   type        = string
 }
+
+
+variable "opensearch_index_name" {
+  description = "OpenSearch index name"
+  type        = string
+}

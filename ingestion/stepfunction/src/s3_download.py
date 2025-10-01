@@ -3,10 +3,7 @@ from typing import Dict, Any, List
 import logging
 import boto3
 from utils import (
-    get_environment_variables,
     calculate_file_checksum,
-    log_to_dynamodb,
-    create_response,
 )
 
 logger = logging.getLogger()

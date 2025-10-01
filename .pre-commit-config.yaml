@@ -21,12 +21,12 @@ repos:
         files: ^fastapi/
         language_version: python3
 
-  - repo: https://github.com/pycqa/isort
-    rev: 5.12.0
-    hooks:
-      - id: isort
-        files: ^fastapi/
-        args: ["--profile", "black"]
+  #- repo: https://github.com/pycqa/isort
+  #  rev: 5.12.0
+  #  hooks:
+  #    - id: isort
+  #      files: ^fastapi/
+  #      args: ["--profile", "black"]
 
   - repo: https://github.com/pycqa/flake8
     rev: 6.0.0

@@ -65,10 +65,16 @@ resource "aws_s3_bucket_notification" "pdf_in_eventbridge" {
 resource "aws_dynamodb_table" "ingestion_log" {
   name         = "${local.name}-ingestion-log"
   billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "ingestion_id"
+  hash_key     = "checksum"
+  range_key    = "file_name"
 
   attribute {
-    name = "ingestion_id"
+    name = "checksum"
+    type = "S"
+  }
+
+  attribute {
+    name = "file_name"
     type = "S"
   }
 }
@@ -83,6 +89,42 @@ resource "aws_dynamodb_table" "embedding_table" {
     type = "S"
   }
 }
+
+resource "aws_dynamodb_table" "chatbot-config" {
+  name         = "${local.name}-chatbot-config"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "config_type"
+  range_key    = "config_name"
+
+  attribute {
+    name = "config_type"
+    type = "S"
+  }
+
+  attribute {
+    name = "config_name"
+    type = "S"
+  }
+}
+
+resource "aws_dynamodb_table" "chatbot-conversations" {
+  name         = "${local.name}-chatbot-conversations"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+  range_key    = "conversation_id"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "conversation_id"
+    type = "S"
+  }
+}
+
+
 
 ######################################################
 ########## Step Functions IAM role + policy ##########
@@ -139,7 +181,6 @@ resource "aws_sfn_state_machine" "ingestion_pipeline" {
     S3DownloadFunction         = aws_lambda_function.s3_download.function_name
     DuplicateCheckFunction     = aws_lambda_function.duplicate_check.function_name
     DocumentExtractionFunction = aws_lambda_function.document_extraction.function_name
-    OpenSearchUploadFunction   = aws_lambda_function.opensearch_upload.function_name
     DynamoDBLoggerFunction     = aws_lambda_function.dynamodb_logger.function_name
     AWS_Region                 = var.aws_region
     AWS_AccountId              = var.account_id
@@ -376,30 +417,30 @@ resource "aws_lambda_function" "dynamodb_logger" {
 
 }
 
-resource "aws_lambda_function" "opensearch_upload" {
-  filename         = data.archive_file.opensearch_upload.output_path
-  function_name    = "${local.name}-opensearch-upload"
-  role             = aws_iam_role.lambda_exec.arn
-  handler          = "opensearch_upload.lambda_handler"
-  runtime          = "python3.12"
-  timeout          = 60
-  source_code_hash = data.archive_file.opensearch_upload.output_base64sha256
+# resource "aws_lambda_function" "opensearch_upload" {
+#   filename         = data.archive_file.opensearch_upload.output_path
+#   function_name    = "${local.name}-opensearch-upload"
+#   role             = aws_iam_role.lambda_exec.arn
+#   handler          = "opensearch_upload.lambda_handler"
+#   runtime          = "python3.12"
+#   timeout          = 60
+#   source_code_hash = data.archive_file.opensearch_upload.output_base64sha256
 
-  environment {
-    variables = {
-      LOG_LEVEL                = "INFO"
-      SKIP_OPENSEARCH          = "true" # Set to "false" to enable OpenSearch upload
-      INGESTION_LOG_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
-      EMBEDDING_TABLE_NAME     = aws_dynamodb_table.embedding_table.name
-    }
-  }
+#   environment {
+#     variables = {
+#       LOG_LEVEL                = "INFO"
+#       SKIP_OPENSEARCH          = "true" # Set to "false" to enable OpenSearch upload
+#       INGESTION_LOG_TABLE_NAME = aws_dynamodb_table.ingestion_log.name
+#       EMBEDDING_TABLE_NAME     = aws_dynamodb_table.embedding_table.name
+#     }
+#   }
 
-  vpc_config {
-    subnet_ids         = var.private_subnet_ids
-    security_group_ids = var.sg_id_list
-  }
+#   vpc_config {
+#     subnet_ids         = var.private_subnet_ids
+#     security_group_ids = var.sg_id_list
+#   }
 
-}
+# }
 
 
 
@@ -429,18 +470,20 @@ resource "aws_lambda_function" "sftp_sync_lambda" {
 
 
 
-resource "aws_lambda_function" "opensearch_test" {
-  filename         = data.archive_file.opensearch_test.output_path
-  function_name    = "${local.name}-opensearch-test"
+resource "aws_lambda_function" "opensearch_manager" {
+  filename         = data.archive_file.opensearch_manager.output_path
+  function_name    = "${local.name}-opensearch-manager"
   role             = aws_iam_role.lambda_exec.arn
-  handler          = "opensearch_test.lambda_handler"
+  handler          = "opensearch_manager.lambda_handler"
   runtime          = "python3.12"
   timeout          = 60
-  source_code_hash = data.archive_file.opensearch_test.output_base64sha256
+  source_code_hash = data.archive_file.opensearch_manager.output_base64sha256
 
   environment {
     variables = {
       LOG_LEVEL = "INFO"
+      OPENSEARCH_DOMAIN_ENDPOINT = var.opensearch_domain_endpoint
+      OPENSEARCH_INDEX_NAME = var.opensearch_index_name
     }
   }
 
@@ -468,6 +511,7 @@ resource "aws_lambda_function" "document_extraction" {
       LOG_LEVEL                  = "INFO"
       S3_BUCKET_NAME             = aws_s3_bucket.pdf_in.bucket
       OPENSEARCH_DOMAIN_ENDPOINT = var.opensearch_domain_endpoint
+      OPENSEARCH_INDEX_NAME      = var.opensearch_index_name
       INGESTION_LOG_TABLE_NAME   = aws_dynamodb_table.ingestion_log.name
       EMBEDDING_TABLE_NAME       = aws_dynamodb_table.embedding_table.name
     }
