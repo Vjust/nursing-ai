@@ -11,8 +11,10 @@ import uuid
 from opensearchpy import OpenSearch, RequestsHttpConnection
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 import urllib.parse
-# import numpy as np
 import os
+import docx2txt
+import io
+from docx import Document
 
 
 # from lib import opensearch
@@ -71,7 +73,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         # Initialize the processor
         processor = TextChunkerEmbedder(
-            aws_region=env_vars['AWS_REGION'],
+            aws_region=os.environ['AWS_REGION'],
             model_id='amazon.titan-embed-text-v1',  # You can change this
             chunk_size=1000,
             chunk_overlap=200
@@ -223,9 +225,6 @@ def extract_text_from_pdf(file_content: bytes) -> str:
 def extract_text_from_doc(file_content: bytes) -> str:
     """Extract text from DOC file content (older Word format)"""
     try:
-        import docx2txt
-        import io
-
         # Create a BytesIO object from the file content
         doc_file = io.BytesIO(file_content)
 
@@ -244,9 +243,6 @@ def extract_text_from_doc(file_content: bytes) -> str:
 def extract_text_from_docx(file_content: bytes) -> str:
     """Extract text from DOCX file content"""
     try:
-        from docx import Document
-        import io
-
         # Create a BytesIO object from the file content
         docx_file = io.BytesIO(file_content)
 

@@ -43,8 +43,8 @@ app.add_middleware(
 )
 
 # Initialize services
-opensearch_service = None
-rag_service = None
+opensearch_service = OpenSearchService()
+rag_service = RAGService(opensearch_service)
 
 
 # Register CORS headers middleware
