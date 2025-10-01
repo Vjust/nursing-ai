@@ -1,35 +1,42 @@
-import asyncio
 import logging
 import os
 import urllib.parse
-from datetime import datetime
 from typing import Any, Dict, List
 
+# from arrow import get
 import boto3
 from aws_requests_auth.aws_auth import AWSRequestsAuth
-from opensearchpy import OpenSearch, RequestsHttpConnection, helpers
+from opensearchpy import OpenSearch, RequestsHttpConnection
 from sentence_transformers import SentenceTransformer
 
-logger = logging.getLogger(__name__)
-# Suppress logs from SentenceTransformer and boto3 credential loading
-logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
-logging.getLogger("botocore.credentials").setLevel(logging.WARNING)
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
 
 
 class OpenSearchService:
     def ensure_client(self):
-        if self.client is None:
-            self.client = self.create_client()
+        logger.info("Ensuring OpenSearch client is initialized")
+        self.client = self.get_opensearch_client(self.host, self.region)
 
-    def __init__(self):
-        # Only set up config, do NOT connect to OpenSearch here
-        self.host = os.getenv("OPENSEARCH_HOST")
-        self.client = None
-        self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-        self.index_name = os.getenv("OPENSEARCH_INDEX")
-        self.vector_dimension = 384  # Dimension for 'all-MiniLM-L6-v2' model
+    def check_opensearch_index(self, client: OpenSearch, index_name: str) -> bool:
+        """
+        Check if the specified OpenSearch index exists
+        """
+        try:
+            if client.indices.exists(index=index_name):
+                logger.info(f"Index '{index_name}' already exists.")
+                return True
+            else:
+                logger.info(f"Index '{index_name}' does not exist.")
+                return False
+        except Exception as e:
+            logger.error(f"Error checking index existence: {e}")
+            raise e
 
-    def create_client(self):
+    def get_opensearch_client(self, endpoint: str, region: str) -> OpenSearch:
         """
         Create and return an OpenSearch client with enhanced error handling
         """
@@ -39,14 +46,12 @@ class OpenSearchService:
                 raise ValueError("Unable to retrieve AWS credentials")
 
             frozen_creds = credentials.get_frozen_credentials()
-            endpoint = os.getenv("OPENSEARCH_ENDPOINT")
             host = urllib.parse.urlparse(endpoint).hostname
-            region = os.getenv("AWS_REGION", "us-east-1")
 
             if not host:
-                raise ValueError("Invalid endpoint URL")
+                raise ValueError(f"Invalid endpoint URL: {endpoint}")
 
-            logger.info("Creating OpenSearch client for host")
+            logger.info(f"Creating OpenSearch client for host: {host}")
 
             awsauth = AWSRequestsAuth(
                 aws_access_key=frozen_creds.access_key,
@@ -68,138 +73,27 @@ class OpenSearchService:
                 retry_on_timeout=True,
             )
 
-            # Test the connection (move to async initialize_index)
+            # Test the connection
+            info = client.info()
+            logger.info(f"Connected to OpenSearch cluster: {info['version']['number']}")
+
             return client
 
         except Exception as e:
             logger.error(f"Failed to create OpenSearch client: {str(e)}")
             raise e
 
-    async def initialize_index(self):
-        """Create the OpenSearch index with proper mappings for vector search"""
-        try:
-            # Connect to OpenSearch here, with timeout and error handling
-            self.ensure_client()
-            if self.client is None:
-                logger.error(
-                    "OpenSearch client is not initialized; cannot initialize index."
-                )
-                raise Exception("OpenSearch client is not initialized")
-            # Test the connection
-            if self.client is None:
-                logger.error("OpenSearch client is not initialized before info() call.")
-                raise Exception("OpenSearch client is not initialized")
-            try:
-                info = await asyncio.get_event_loop().run_in_executor(
-                    None, lambda: self.client.info()
-                )
-                logger.info(
-                    f"Connected to OpenSearch cluster: {info['version']['number']}"
-                )
-            except Exception as e:
-                logger.error(f"Failed to connect to OpenSearch cluster: {e}")
-                raise Exception(f"Failed to connect to OpenSearch cluster: {e}")
-
-            # Check if index exists
-            if self.client is None:
-                logger.error(
-                    "OpenSearch client is not initialized before indices.exists() call."
-                )
-                raise Exception("OpenSearch client is not initialized")
-            exists = await asyncio.get_event_loop().run_in_executor(
-                None, lambda: self.client.indices.exists(index=self.index_name)
-            )
-            if not exists:
-                # Define index mapping
-                mapping = {
-                    "mappings": {
-                        "properties": {
-                            "document_id": {"type": "keyword"},
-                            "filename": {"type": "text"},
-                            "content": {"type": "text"},
-                            "content_vector": {
-                                "type": "knn_vector",
-                                "dimension": self.vector_dimension,
-                                "method": {
-                                    "name": "hnsw",
-                                    "space_type": "cosinesimil",
-                                    "engine": "nmslib",
-                                    "parameters": {"ef_construction": 128, "m": 16},
-                                },
-                            },
-                            "chunk_index": {"type": "integer"},
-                            "metadata": {"type": "object"},
-                            "upload_date": {"type": "date"},
-                            "s3_key": {"type": "keyword"},
-                        }
-                    },
-                    "settings": {
-                        "index": {"knn": True, "knn.algo_param.ef_search": 100}
-                    },
-                }
-
-                # Create index
-                await asyncio.get_event_loop().run_in_executor(
-                    None,
-                    lambda: self.client.indices.create(
-                        index=self.index_name, body=mapping
-                    ),
-                )
-                logger.info(f"Created OpenSearch index: {self.index_name}")
-            else:
-                logger.info(f"OpenSearch index already exists: {self.index_name}")
-
-        except Exception as e:
-            logger.error(f"Error initializing OpenSearch index: {e}")
-            raise Exception(f"Failed to initialize OpenSearch index: {e}")
-
-    async def index_document_chunks(
-        self,
-        document_id: str,
-        filename: str,
-        chunks: List[str],
-        metadata: Dict[str, Any],
-        s3_key: str,
-    ):
-        """Index document chunks with embeddings"""
-        try:
-            self.ensure_client()
-            # Generate embeddings for chunks
-            embeddings = self.embedding_model.encode(chunks)
-
-            # Prepare documents for bulk indexing
-            actions = []
-            for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
-                doc = {
-                    "_index": self.index_name,
-                    "_source": {
-                        "document_id": document_id,
-                        "filename": filename,
-                        "content": chunk,
-                        "content_vector": embedding.tolist(),
-                        "chunk_index": i,
-                        "metadata": metadata,
-                        "upload_date": datetime.utcnow().isoformat(),
-                        "s3_key": s3_key,
-                    },
-                }
-                actions.append(doc)
-
-            # Bulk index documents
-            success, failed = 0, 0
-            for ok, result in helpers.bulk(self.client, actions, raise_on_error=False):
-                if ok:
-                    success += 1
-                else:
-                    failed += 1
-                    logger.error(f"Failed to index document: {result}")
-
-            logger.info(f"Indexed {success} chunks successfully, {failed} failed")
-            return success, failed
-
-        except Exception as e:
-            logger.error(f"Error indexing document chunks: {e}")
-            raise Exception(f"Failed to index document chunks: {e}")
+    def __init__(self):
+        # Only set up config, do NOT connect to OpenSearch here
+        self.host = os.getenv("OPENSEARCH_DOMAIN_ENDPOINT")
+        self.region = os.getenv("AWS_REGION", "us-east-1")
+        self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+        self.index_name = os.getenv("OPENSEARCH_INDEX_NAME")
+        self.vector_dimension = 384  # Dimension for 'all-MiniLM-L6-v2' model
+        logger.info(
+            f"OpenSearchService initialized with host: {self.host}, \
+                  region: {self.region}, index: {self.index_name}"
+        )
 
     async def search_documents(
         self, query: str, top_k: int = 5
@@ -261,30 +155,6 @@ class OpenSearchService:
             logger.error(f"Error searching documents: {e}")
             raise Exception(f"Failed to search documents: {e}")
 
-    async def delete_document(self, document_id: str) -> bool:
-        """Delete all chunks for a specific document"""
-        try:
-            self.ensure_client()
-            if self.client is None:
-                logger.error(
-                    "OpenSearch client is not initialized; cannot delete document."
-                )
-                raise Exception("OpenSearch client is not initialized")
-            # Delete by query
-            delete_body = {"query": {"term": {"document_id": document_id}}}
-
-            response = self.client.delete_by_query(
-                index=self.index_name, body=delete_body
-            )
-
-            deleted_count = response.get("deleted", 0)
-            logger.info(f"Deleted {deleted_count} chunks for document {document_id}")
-            return True
-
-        except Exception as e:
-            logger.error(f"Error deleting document: {e}")
-            raise Exception(f"Failed to delete document: {e}")
-
     async def get_document_stats(self) -> Dict[str, Any]:
         """Get statistics about indexed documents"""
         try:
@@ -323,33 +193,63 @@ class OpenSearchService:
             logger.error(f"Error getting document stats: {e}")
             raise Exception(f"Failed to get document stats: {e}")
 
-    async def health_check(self) -> bool:
-        """Check if OpenSearch service is healthy"""
+    async def health_check(self) -> Dict[str, Any]:
+        """Check if OpenSearch service is healthy and return detailed status"""
         try:
+            logger.info("Performing health check on OpenSearch service")
             self.ensure_client()
             if self.client is None:
                 logger.error(
                     "OpenSearch client is not initialized; cannot perform health check."
                 )
-                return False
+                return {
+                    "status": "unhealthy",
+                    "client_initialized": False,
+                    "error": "OpenSearch client is not initialized",
+                }
+
             # Check cluster health
             health = self.client.cluster.health()
-            return health["status"] in ["green", "yellow"]
+            cluster_status = health["status"]
+
+            # Check if index exists
+            if not self.index_name:
+                return {
+                    "status": "unhealthy",
+                    "client_initialized": True,
+                    "cluster_status": cluster_status,
+                    "index_exists": False,
+                    "error": "Index name is not configured",
+                }
+
+            index_exists = self.check_opensearch_index(self.client, self.index_name)
+            if not index_exists:
+                logger.warning(f"Index '{self.index_name}' does not exist.")
+                return {
+                    "status": "unhealthy",
+                    "client_initialized": True,
+                    "cluster_status": cluster_status,
+                    "index_exists": False,
+                    "index_name": self.index_name,
+                    "error": f"Index '{self.index_name}' does not exist",
+                }
+
+            # Determine overall health
+            is_healthy = cluster_status in ["green", "yellow"]
+
+            return {
+                "status": "healthy" if is_healthy else "unhealthy",
+                "client_initialized": True,
+                "cluster_status": cluster_status,
+                "index_exists": True,
+                "index_name": self.index_name,
+                "cluster_name": health.get("cluster_name"),
+            }
+
         except Exception as e:
             logger.error(f"OpenSearch health check failed: {e}")
-            return False
-
-    async def clear_index(self):
-        """Clear all documents from the index"""
-        try:
-            self.ensure_client()
-            if self.client is None:
-                logger.error(
-                    "OpenSearch client is not initialized; cannot clear index."
-                )
-                raise Exception("OpenSearch client is not initialized")
-            self.client.indices.delete(index=self.index_name)
-            logger.info(f"Deleted index: {self.index_name}")
-        except Exception as e:
-            logger.error(f"Error clearing index: {e}")
-            raise Exception(f"Failed to clear index: {e}")
+            return {
+                "status": "unhealthy",
+                "client_initialized": self.client is not None,
+                "error": str(e),
+            }

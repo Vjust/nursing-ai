@@ -4,8 +4,10 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+# from arrow import get
 import boto3
 from src.models.document import ChatMessage, ChatResponse, SearchResult
+from src.services.ai_models import get_gpt_model
 from src.services.dynamodb_service import DynamoDBService
 
 logger = logging.getLogger(__name__)
@@ -23,7 +25,7 @@ class RAGService:
         # RAG configuration
         self.max_context_length = 4000
         self.temperature = 0.7
-        self.model_id = "gpt-oss-20b"  # Use your Bedrock model ID
+        self.model_id = get_gpt_model()
 
         # DynamoDB logger
         self.dynamodb_logger = DynamoDBService()
