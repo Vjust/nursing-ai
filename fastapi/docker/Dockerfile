@@ -32,6 +32,6 @@ EXPOSE 8000
 ENV OPENSEARCH_DOMAIN_ENDPOINT="https://vpc-nursing-ai-dev-r4kuoie2ndedvnghm4hjoneppu.us-east-1.es.amazonaws.com"
 ENV OPENSEARCH_INDEX_NAME="nursing-ai-index"
 ENV AWS_REGION="us-east-1"
-
+ENV CONVERSATIONS_TABLE_NAME="chatbot-conversations"
 # Run the application
 CMD ["python", "main.py"]

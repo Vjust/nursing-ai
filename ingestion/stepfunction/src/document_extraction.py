@@ -8,7 +8,6 @@ import logging
 from typing import Dict, Any
 import boto3
 import uuid
-from opensearchpy import OpenSearch, RequestsHttpConnection
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 import urllib.parse
 import os
@@ -16,6 +15,7 @@ import docx2txt
 import io
 from docx import Document
 
+from opensearchpy import OpenSearch, RequestsHttpConnection
 
 # from lib import opensearch
 from utils import (

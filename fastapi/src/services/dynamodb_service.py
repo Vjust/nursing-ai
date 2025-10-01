@@ -1,9 +1,10 @@
+import os
 import uuid
 from datetime import datetime
-import os
+
 import boto3
-from boto3.dynamodb.table import Table
 from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.table import Table
 
 
 class DynamoDBService:
