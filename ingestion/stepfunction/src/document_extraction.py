@@ -91,7 +91,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
             try:
                 # Extract text from PDF
-                extracted_text = extract_text_from_file(file_content, \
+                extracted_text = extract_text_from_file(
+                                file_content,
                                 file_data['content_type'].split('/')[-1], file_key)
 
                 if not extracted_text.strip():
@@ -132,13 +133,19 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 for chunk in result_chunk_embeddings:
                     chunk['file_key'] = file_key
                     chunk['file_path'] = ""
-                    chunk['document_id'] = str(uuid.uuid4())
+                    # chunk['document_id'] = str(uuid.uuid4())
                     chunk['timestamp'] = datetime.now().isoformat()
                     chunk['embedding_id'] = str(uuid.uuid4())
-                    embed_to_dynamodb(chunk)
-                    insert_into_opensearch(
+                    response = insert_into_opensearch(
                                         opensearch_client,
                                         opensearch_index_name, chunk)
+                    if response.get('status') != 200:
+                        logger.error(f"Failed to index chunk {chunk['chunk_id']} \
+                                     into OpenSearch")
+                        raise ValueError("Failed to index document into OpenSearch")
+                    else:
+                        chunk['_id'] = response.get('_id')
+                        embed_to_dynamodb(chunk)
 
                 logger.info(f"Stored {len(result_chunk_embeddings)} \
                             chunks for {file_key} to DynamoDB")
@@ -348,7 +355,7 @@ def embed_to_dynamodb(chunk: Dict[str, Any]) -> None:
     try:
         item = {
             'embedding_id': chunk['embedding_id'],
-            'doc_id': chunk['document_id'],
+            # 'doc_id': chunk['document_id'],
             'file_path': chunk['file_path'],
             'chunk_id': chunk['chunk_id'],
             'file_key': chunk['file_key'],
@@ -362,7 +369,7 @@ def embed_to_dynamodb(chunk: Dict[str, Any]) -> None:
         logger.error(f"Failed to store embedding to DynamoDB: {str(e)}")
 
 def insert_into_opensearch(opensearch_client, opensearch_index_name,
-                           chunk: Dict[str, Any]) -> None:
+                           chunk: Dict[str, Any]) -> Dict[str, Any]:
     """Insert text chunk embeddings into OpenSearch index"""
     try:
 
@@ -382,7 +389,7 @@ def insert_into_opensearch(opensearch_client, opensearch_index_name,
             "department": ""  # PatientCare
         }
         document = {
-            'doc_id': chunk['document_id'],
+            # 'doc_id': chunk['document_id'],
             'file_path': chunk['file_path'],
             'file_key': chunk['file_key'],
             'chunk_id': chunk['chunk_id'],
@@ -393,10 +400,10 @@ def insert_into_opensearch(opensearch_client, opensearch_index_name,
             'metadata': meta_data,
             'timestamp': chunk['timestamp']
         }
-        # Index the document with vector
-        index_document_with_vector(opensearch_client, opensearch_index_name, document)
-
         logger.info(f"Indexed chunk {chunk['chunk_id']} into OpenSearch")
+        # Index the document with vector
+        response = index_document_with_vector(opensearch_client, opensearch_index_name, document)
+        return response
 
     except Exception as e:
         logger.error(f"Failed to insert embedding into OpenSearch: {str(e)}")
@@ -449,7 +456,7 @@ def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
         raise e
 
 
-def index_document_with_vector(client: OpenSearch, index_name: str, document: dict):
+def index_document_with_vector(client: OpenSearch, index_name: str, document: dict) -> dict:
     """
     Index a document with vector embedding
     """
@@ -460,8 +467,16 @@ def index_document_with_vector(client: OpenSearch, index_name: str, document: di
             id=document.get('id'),  # Use document ID if provided
             refresh=True  # Make document immediately searchable
         )
-        logger.info(f"Document indexed successfully: {response['_id']}")
-        return response
+
+        new_id = response.get('_id')
+        logger.info(f"Opensearch insert---> indexed successfully: New Id = {new_id}")
+        if new_id:
+            return {
+                '_id': new_id,
+                'status': 200
+            }
+        else:
+            raise ValueError("Failed to retrieve document ID from OpenSearch response")
     except Exception as e:
         logger.error(f"Error indexing document: {str(e)}")
         raise e
