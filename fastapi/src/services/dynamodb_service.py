@@ -4,13 +4,13 @@ from datetime import datetime
 
 import boto3
 from boto3.dynamodb.conditions import Key
-from boto3.dynamodb.table import Table
 
 
 class DynamoDBService:
     def __init__(self):
         self.dynamodb = boto3.resource("dynamodb")
-        self.conversation_table = Table(os.environ["CONVERSATIONS_TABLE_NAME"])
+        tablename = os.environ["CONVERSATIONS_TABLE_NAME"]
+        self.conversation_table = self.dynamodb.Table(tablename)
 
     def insert_conversation(
         self, question: str, sources: list, response: str, user_id: str = "default_user"

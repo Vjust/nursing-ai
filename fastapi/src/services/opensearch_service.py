@@ -254,49 +254,50 @@ class OpenSearchService:
                 "error": str(e),
             }
 
+    async def get_document(self, document_id):
+        """
+        Retrieve a document from OpenSearch by document_id
 
-def get_document(self, document_id):
-    """
-    Retrieve a document from OpenSearch by document_id
+        Args:
+            client: OpenSearch client instance
+            index_name: Name of the OpenSearch index
+            document_id: The document ID to search for
+            (matches _id field in opensearch)
 
-    Args:
-        client: OpenSearch client instance
-        index_name: Name of the OpenSearch index
-        document_id: The document ID to search for
-        (matches _id field in opensearch)
+        Returns:
+            dict: Document data if found, empty dict if not found
+        """
+        try:
+            # Search by doc_id field (not the OpenSearch document _id)
+            search_body = {
+                "query": {"term": {"_id": document_id}},
+                "_source": {
+                    "excludes": ["embedding"]  # Don't return the large embedding vector
+                },
+            }
 
-    Returns:
-        dict: Document data if found, empty dict if not found
-    """
-    try:
-        # Search by doc_id field (not the OpenSearch document _id)
-        search_body = {
-            "query": {"term": {"_id": document_id}},
-            "_source": {
-                "excludes": ["embedding"]  # Don't return the large embedding vector
-            },
-        }
+            logger.info(
+                "Searching for document with _id: %s in index: %s",
+                document_id,
+                self.index_name,
+            )
+            response = self.client.search(index=self.index_name, body=search_body)
 
-        logger.info(
-            "Searching for document with _id: %s in index: %s",
-            document_id,
-            self.index_name,
-        )
-        response = self.client.search(index=self.index_name, body=search_body)
+            hits = response.get("hits", {}).get("hits", [])
 
-        hits = response.get("hits", {}).get("hits", [])
+            if hits:
+                # Return the first match (should be unique)
+                document = hits[0]["_source"]
+                document["_id"] = hits[0]["_id"]  # Include OpenSearch document ID
+                document["_score"] = hits[0]["_score"]
+                logger.info(f"Document found with doc_id: {document_id}")
+                return document
+            else:
+                logger.info(f"No document found with doc_id: {document_id}")
+                return {}
 
-        if hits:
-            # Return the first match (should be unique)
-            document = hits[0]["_source"]
-            document["_id"] = hits[0]["_id"]  # Include OpenSearch document ID
-            document["_score"] = hits[0]["_score"]
-            logger.info(f"Document found with doc_id: {document_id}")
-            return document
-        else:
-            logger.info(f"No document found with doc_id: {document_id}")
-            return {}
-
-    except Exception as e:
-        logger.error(f"Error retrieving document with doc_id {document_id}: {str(e)}")
-        raise e
+        except Exception as e:
+            logger.error(
+                f"Error retrieving document with doc_id {document_id}: {str(e)}"
+            )
+            raise e
