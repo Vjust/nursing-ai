@@ -154,6 +154,29 @@ async def generate_response(request: Request):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+@app.get("/api/documents/{document_id}")
+async def get_document(
+    document_id: str = Path(..., description="Document ID to retrieve")
+):
+    """
+    Retrieve a specific document from Opensearch.
+
+    **GET /documents/{document_id}**
+
+    **Path Parameter:**
+    - document_id: str (required)
+
+    **Response:**
+    - 200: JSON with document details
+    - 404: Document not found
+    """
+    global opensearch_service
+    document = await opensearch_service.get_document(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"document_id": document_id, "document": document}
+
+
 @app.get("/api/documents/{document_id}/summary")
 async def get_document_summary(
     document_id: str = Path(..., description="Document ID to summarize")
