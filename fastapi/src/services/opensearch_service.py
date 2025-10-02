@@ -85,11 +85,12 @@ class OpenSearchService:
 
     def __init__(self):
         # Only set up config, do NOT connect to OpenSearch here
-        self.host = os.getenv("OPENSEARCH_DOMAIN_ENDPOINT")
-        self.region = os.getenv("AWS_REGION", "us-east-1")
+        self.host = os.environ["OPENSEARCH_DOMAIN_ENDPOINT"]
+        self.region = os.environ["AWS_REGION"]
         self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-        self.index_name = os.getenv("OPENSEARCH_INDEX_NAME")
+        self.index_name = os.environ["OPENSEARCH_INDEX_NAME"]
         self.vector_dimension = 384  # Dimension for 'all-MiniLM-L6-v2' model
+        self.client = self.get_opensearch_client(self.host, self.region)
         logger.info(
             f"OpenSearchService initialized with host: {self.host}, \
                   region: {self.region}, index: {self.index_name}"

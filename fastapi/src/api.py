@@ -7,10 +7,15 @@ from datetime import datetime, timezone
 
 import uvicorn
 from dotenv import load_dotenv
+from src.models.document import (
+    ChatRequest,
+    ChatResponse,
+    FeedbackRequest,
+)
 from src.services.opensearch_service import OpenSearchService
 from src.services.rag_service import RAGService
 
-from fastapi import FastAPI, HTTPException, Path, Request
+from fastapi import FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
 
 logging.basicConfig(
@@ -23,14 +28,13 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 # Load environment variables
 load_dotenv()
 
-# Create FastAPI app
 app = FastAPI(
     title="RAG System API",
     description="RAG system with AWS OpenSearch and S3",
     version="1.0.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
 )
 
 # CORS middleware - more permissive for development
@@ -43,8 +47,8 @@ app.add_middleware(
 )
 
 # Initialize services
-opensearch_service = OpenSearchService()
-rag_service = RAGService(opensearch_service)
+# opensearch_service = OpenSearchService()
+# rag_service = RAGService(opensearch_service)
 
 
 # Register CORS headers middleware
@@ -55,242 +59,6 @@ async def add_cors_header(request, call_next):
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = "*"
     return response
-
-
-# @app.on_event("startup")
-# async def startup_event():
-#     """Initialize services on startup with timeout and error handling"""
-#     global opensearch_service, rag_service
-#     try:
-#         opensearch_service = OpenSearchService()
-#         rag_service = RAGService(opensearch_service)
-#         await asyncio.wait_for(
-#             opensearch_service.initialize_index(), timeout=10
-#         )
-#         print("OpenSearch index initialized successfully")
-#     except asyncio.TimeoutError:
-#         print("OpenSearch index initialization timed out (10s)")
-#     except Exception as e:
-#         print(f"Error initializing OpenSearch: {e}")
-
-
-@app.post("/api/chat")
-async def generate_response(request: Request):
-    """
-    Generate a RAG-based answer to a user question using document context.
-
-    Accepts a question and optional chat history, returns an answer and sources.
-
-    **POST /chat**
-
-    **Request Body:**
-    - question: str (required)
-    - chat_history: list (optional)
-
-    **Response:**
-    - 200: JSON with answer, sources, confidence, timestamp
-    - 400: Invalid request
-    - 408: Timeout
-    - 500: Internal error
-    """
-    try:
-        opensearch_service = OpenSearchService()
-        rag_service = RAGService(opensearch_service)
-        # Validate request data
-        data = await request.json()
-        question = data.get("question")
-        chat_history = data.get("chat_history")  # Do not default to [] here
-        # get logged in user id
-        user_id = data.get("user_id", "default_user")  # New field for user ID
-
-        if not question or not question.strip():
-            raise HTTPException(
-                status_code=400, detail="Question is required and cannot be empty"
-            )
-
-        # Set timeout for RAG processing
-        timeout_seconds = int(os.getenv("RAG_TIMEOUT", 30))
-
-        try:
-            # Process with timeout
-            if chat_history is not None:
-                response = await asyncio.wait_for(
-                    rag_service.answer_with_sources(question, chat_history, user_id),
-                    timeout=timeout_seconds,
-                )
-            else:
-                response = await asyncio.wait_for(
-                    rag_service.answer_with_sources(question),
-                    timeout=timeout_seconds,
-                )
-
-            if not response:
-                raise HTTPException(
-                    status_code=500, detail="Empty response from RAG service"
-                )
-
-            return {
-                "status": "success",
-                "question": question,
-                "response": response,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time": "under_30s",
-                "model": "rag-system",
-            }
-
-        except asyncio.TimeoutError:
-            logging.warning(f"RAG processing timeout for question: {question[:100]}...")
-            raise HTTPException(
-                status_code=408,
-                detail="Request timeout - RAG processing took too long",
-            )
-
-    except HTTPException:
-        raise
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=400, detail="Invalid JSON format")
-    except Exception as e:
-        logging.error(f"Unexpected error: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-@app.get("/api/documents/{document_id}")
-async def get_document(
-    document_id: str = Path(..., description="Document ID to retrieve")
-):
-    """
-    Retrieve a specific document from Opensearch.
-
-    **GET /documents/{document_id}**
-
-    **Path Parameter:**
-    - document_id: str (required)
-
-    **Response:**
-    - 200: JSON with document details
-    - 404: Document not found
-    """
-    global opensearch_service
-    document = await opensearch_service.get_document(document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    return {"document_id": document_id, "document": document}
-
-
-@app.get("/api/documents/{document_id}/summary")
-async def get_document_summary(
-    document_id: str = Path(..., description="Document ID to summarize")
-):
-    """
-    Generate a summary for a specific document in Opensearch.
-
-    Returns a concise summary of the document content.
-
-    **GET /documents/{document_id}/summary**
-
-    **Path Parameter:**
-    - document_id: str (required)
-
-    **Response:**
-    - 200: JSON with document_id and summary
-    - 404: Document not found
-    """
-    global rag_service
-    summary = await rag_service.generate_summary(document_id)
-    return {"document_id": document_id, "summary": summary}
-
-
-@app.post("/api/feedback")
-async def feedback(request: Request):
-    """
-    Submit feedback for a conversation (thumbs up or thumbs down).
-
-    **POST /feedback**
-
-    **Request Body:**
-    - conversation_id: str (required)
-    - feedback: int (1 for thumbs_up, -1 for thumbs_down, required)
-    - user_id: str (required)
-
-    **Response:**
-    - 200: JSON with status and message
-    - 400: Invalid request
-    """
-    try:
-        data = await request.json()
-        conversation_id = data.get("conversation_id")
-        feedback_score = data.get("feedback")
-        user_id = data.get("user_id", "default_user")
-
-        if not conversation_id or feedback_score not in [1, -1]:
-            raise HTTPException(
-                status_code=400,
-                detail="conversation_id and valid feedback (1 or -1) are required",
-            )
-
-        # Log feedback to DynamoDB using the service method
-        from src.services.dynamodb_service import DynamoDBService
-
-        db_service = DynamoDBService()
-        db_service.insert_feedback(conversation_id, user_id, feedback_score)
-
-        return {
-            "status": "success",
-            "message": f"Feedback recorded for conversation {conversation_id}",
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logging.error(f"Error recording feedback: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-@app.get("/api/conversations/{user_id}")
-async def get_conversation_history(user_id: str):
-    """
-    Get conversation history for a user.
-
-    **GET /conversations/{user_id}**
-
-    **Path Parameter:**
-    - user_id: str (required)
-
-    **Response:**
-    - 200: JSON list of conversation items
-    """
-    from src.services.dynamodb_service import DynamoDBService
-
-    db_service = DynamoDBService()
-    history = db_service.get_conversation_history(user_id)
-    return {"user_id": user_id, "conversations": history}
-
-
-@app.get("/api/conversations/{user_id}/{conversation_id}")
-async def get_conversation(user_id: str, conversation_id: str):
-    """
-    Get a specific conversation for a user.
-
-    **GET /conversations/{user_id}/{conversation_id}**
-
-    **Path Parameters:**
-    - user_id: str (required)
-    - conversation_id: str (required)
-
-    **Response:**
-    - 200: JSON with conversation item or 404 if not found
-    """
-    from src.services.dynamodb_service import DynamoDBService
-
-    db_service = DynamoDBService()
-    # Query by user_id using GSI, then filter for conversation_id
-    history = db_service.get_conversation_history(user_id)
-    convo = next(
-        (item for item in history if item.get("conversation_id") == conversation_id),
-        None,
-    )
-    if convo:
-        return convo
-    raise HTTPException(status_code=404, detail="Conversation not found")
 
 
 @app.get("/api/health")
@@ -352,6 +120,195 @@ async def opensearch_health():
             "error": str(e),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def generate_response(chat: ChatRequest):
+    """
+    Generate a RAG-based answer to a user question using document context.
+    Request body: ChatRequest
+    Returns: ChatResponse
+    """
+    try:
+        opensearch_service = OpenSearchService()
+        rag_service = RAGService(opensearch_service)
+        question = chat.question
+        chat_history = chat.chat_history
+        user_id = chat.user_id or "default_user"
+
+        if not question or not question.strip():
+            raise HTTPException(
+                status_code=400, detail="Question is required and cannot be empty"
+            )
+
+        timeout_seconds = int(os.getenv("RAG_TIMEOUT", 30))
+        try:
+            if chat_history is not None:
+                response = await asyncio.wait_for(
+                    rag_service.generate_response(question, chat_history, user_id),
+                    timeout=timeout_seconds,
+                )
+            else:
+                response = await asyncio.wait_for(
+                    rag_service.generate_response(question, user_id=user_id),
+                    timeout=timeout_seconds,
+                )
+            if not response:
+                raise HTTPException(
+                    status_code=500, detail="Empty response from RAG service"
+                )
+            return response
+        except asyncio.TimeoutError:
+            logging.warning(f"RAG processing timeout for question: {question[:100]}...")
+            raise HTTPException(
+                status_code=408,
+                detail="Request timeout - RAG processing took too long",
+            )
+    except HTTPException:
+        raise
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON format")
+    except Exception as e:
+        logging.error(f"Unexpected error: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@app.post("/api/feedback")
+async def feedback(request: FeedbackRequest):
+    """
+    Submit feedback for a conversation (thumbs up or thumbs down).
+
+    **POST /feedback**
+
+    **Request Body:**
+    - conversation_id: str (required)
+    - feedback: int (1 for thumbs_up, -1 for thumbs_down, required)
+    - user_id: str (required)
+
+    **Response:**
+    - 200: JSON with status and message
+    - 400: Invalid request
+    """
+    try:
+        conversation_id = request.conversation_id
+        feedback_score = request.feedback
+        user_id = request.user_id
+
+        if not conversation_id or feedback_score not in [1, -1]:
+            raise HTTPException(
+                status_code=400,
+                detail="conversation_id and valid feedback (1 or -1) are required",
+            )
+
+        # Log feedback to DynamoDB using the service method
+        from src.services.dynamodb_service import DynamoDBService
+
+        db_service = DynamoDBService()
+        db_service.insert_feedback(conversation_id, user_id, feedback_score)
+
+        return {
+            "status": "success",
+            "message": f"Feedback recorded for conversation {conversation_id}",
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error recording feedback: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@app.get("/api/documents/{document_id}")
+async def get_document(
+    document_id: str = Path(..., description="Document ID to retrieve")
+):
+    """
+    Retrieve a specific document from Opensearch.
+
+    **GET /documents/{document_id}**
+
+    **Path Parameter:**
+    - document_id: str (required)
+
+    **Response:**
+    - 200: JSON with document details
+    - 404: Document not found
+    """
+    opensearch_service = OpenSearchService()
+    document = await opensearch_service.get_document(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"document_id": document_id, "document": document}
+
+
+@app.get("/api/documents/{document_id}/summary")
+async def get_document_summary(
+    document_id: str = Path(..., description="Document ID to summarize")
+):
+    """
+    Generate a summary for a specific document in Opensearch.
+
+    Returns a concise summary of the document content.
+
+    **GET /documents/{document_id}/summary**
+
+    **Path Parameter:**
+    - document_id: str (required)
+
+    **Response:**
+    - 200: JSON with document_id and summary
+    - 404: Document not found
+    """
+    rag_service = RAGService(OpenSearchService())
+    summary = await rag_service.generate_summary(document_id)
+    return {"document_id": document_id, "summary": summary}
+
+
+@app.get("/api/conversations/{user_id}")
+async def get_conversation_history(user_id: str):
+    """
+    Get conversation history for a user.
+
+    **GET /conversations/{user_id}**
+
+    **Path Parameter:**
+    - user_id: str (required)
+
+    **Response:**
+    - 200: JSON list of conversation items
+    """
+    from src.services.dynamodb_service import DynamoDBService
+
+    db_service = DynamoDBService()
+    history = db_service.get_conversation_history(user_id)
+    return {"user_id": user_id, "conversations": history}
+
+
+@app.get("/api/conversations/{user_id}/{conversation_id}")
+async def get_conversation(user_id: str, conversation_id: str):
+    """
+    Get a specific conversation for a user.
+
+    **GET /conversations/{user_id}/{conversation_id}**
+
+    **Path Parameters:**
+    - user_id: str (required)
+    - conversation_id: str (required)
+
+    **Response:**
+    - 200: JSON with conversation item or 404 if not found
+    """
+    from src.services.dynamodb_service import DynamoDBService
+
+    db_service = DynamoDBService()
+    # Query by user_id using GSI, then filter for conversation_id
+    history = db_service.get_conversation_history(user_id)
+    convo = next(
+        (item for item in history if item.get("conversation_id") == conversation_id),
+        None,
+    )
+    if convo:
+        return convo
+    raise HTTPException(status_code=404, detail="Conversation not found")
 
 
 # app is already created above

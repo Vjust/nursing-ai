@@ -40,7 +40,9 @@ class ChatRequest(BaseModel):
         None,
         description="Previous chat messages (optional, list of ChatMessage objects)",
     )
-    user_id: Optional[str] = Field(None, description="User ID (optional)")
+    user_id: str = Field(
+        "default_user", description="User ID for conversation tracking"
+    )
 
 
 class ChatResponse(BaseModel):
