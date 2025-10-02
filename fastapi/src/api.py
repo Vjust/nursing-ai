@@ -32,9 +32,9 @@ app = FastAPI(
     title="RAG System API",
     description="RAG system with AWS OpenSearch and S3",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
 )
 
 # CORS middleware - more permissive for development
