@@ -37,8 +37,8 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: ../../fastapi
+      dockerfile: ./docker/Dockerfile
     ports:
       - "8000:8000"
     environment:
@@ -71,14 +71,14 @@ services:
 
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: ./docker/Dockerfile
     ports:
       - "3000:3000"
     environment:
       - REACT_APP_API_URL=http://localhost:8000
     volumes:
-      - ./frontend:/app
+      - ./chatbot-frontend:/app
       - /app/node_modules
     restart: unless-stopped
     stdin_open: true

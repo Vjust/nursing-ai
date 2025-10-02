@@ -34,6 +34,10 @@ build/Release
 
 # Dependencies
 chatbot-frontend/node_modules/
+# Docker artifacts (if not needed in repo)
+chatbot-frontend/build/
+chatbot-frontend/docker/package.json
+chatbot-frontend/docker/package-lock.json
 node_modules/
 npm-debug.log*
 yarn-debug.log*

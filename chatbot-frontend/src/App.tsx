@@ -57,7 +57,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        const response = await fetch('http://localhost:8000/conversations/frontend_user');
+        const response = await fetch('http://localhost:8080/api/conversations/frontend_user');
         const data = await response.json();
         if (data && Array.isArray(data.conversations)) {
           // Convert backend format to Message[]
@@ -134,7 +134,7 @@ const App: React.FC = () => {
     }));
 
     try {
-      const response = await fetch('http://localhost:8000/chat', {
+      const response = await fetch('http://localhost:8080/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

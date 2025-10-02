@@ -1,32 +1,32 @@
 # Build stage
-FROM node:18-alpine as build
+FROM node:18-alpine AS build
 
-# Set working directory
 WORKDIR /app
 
 # Copy package.json and package-lock.json
 COPY package*.json ./
 
-# Install dependencies
+# Install dependencies (use --frozen-lockfile for yarn, npm ci for npm)
 RUN npm ci
 
-# Copy all files
+# Copy source files
 COPY . .
 
-# Build the app
+# Build the app (assumes React, Next.js, or similar)
 RUN npm run build
 
 # Production stage
 FROM nginx:alpine
 
-# Copy built files from the build stage
+# Remove default nginx static assets
+RUN rm -rf /usr/share/nginx/html/*
+
+# Copy built files from build stage
 COPY --from=build /app/build /usr/share/nginx/html
 
-# Copy custom nginx config if needed
+# Optional: Copy custom nginx config
 # COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Expose port 80
 EXPOSE 80
 
-# Start nginx
 CMD ["nginx", "-g", "daemon off;"]
