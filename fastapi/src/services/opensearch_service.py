@@ -135,14 +135,6 @@ class OpenSearchService:
                         }
                     }
                 },
-                "_source": [
-                    "document_id",
-                    "filename",
-                    "content",
-                    "chunk_index",
-                    "metadata",
-                    "s3_key",
-                ],
             }
 
             # Execute search
@@ -155,13 +147,14 @@ class OpenSearchService:
                 results.append(
                     {
                         "_id": hit["_id"],
-                        "document_id": source["document_id"],
-                        "filename": source["filename"],
-                        "content": source["content"],
+                        "file_path": source.get("file_path", ""),
+                        "chunk_id": source.get("chunk_id", ""),
+                        "file_key": source.get("file_key", ""),
+                        "content": source.get("content", ""),
+                        "category": source.get("category", ""),
+                        "timestamp": source.get("timestamp", ""),
                         "score": hit["_score"],
-                        "chunk_index": source["chunk_index"],
                         "metadata": source.get("metadata", {}),
-                        "s3_key": source.get("s3_key", ""),
                     }
                 )
 

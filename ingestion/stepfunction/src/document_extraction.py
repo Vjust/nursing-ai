@@ -72,12 +72,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         processed_files = []
 
         # Initialize the processor
-        processor = TextChunkerEmbedder(
-            aws_region=os.environ['AWS_REGION'],
-            model_id='amazon.titan-embed-text-v1',  # You can change this
-            chunk_size=1000,
-            chunk_overlap=200
-        )
+        processor = TextChunkerEmbedder()
 
         # Initialize client
         OPENSEARCH_ENDPOINT = opensearch_endpoint

@@ -24,37 +24,23 @@ class TextChunk:
     token_count: int
 
 class TextChunkerEmbedder:
-    def __init__(
-        self,
-        aws_region: str = 'us-east-1',
-        embeddings_model_id: str = TEXT_EMBEDDINGS_MODEL,
-        chunk_size: int = CHUNK_SIZE,
-        chunk_overlap: int = CHUNK_OVERLAP,
-        encoding_name: str = ENCODING_NAME
-    ):
+    def __init__(self):
         """
         Initialize the text chunker and embedder.
-
-        Args:
-            aws_region: AWS region for Bedrock
-            model_id: Bedrock model ID for embeddings
-            chunk_size: Maximum number of tokens per chunk
-            chunk_overlap: Number of tokens to overlap between chunks
-            encoding_name: Tokenizer encoding to use
         """
         self.bedrock_client = boto3.client(
             service_name='bedrock-runtime',
-            region_name=aws_region
+            region_name=AWS_REGION
         )
-        self.embeddings_model_id = embeddings_model_id
-        self.chunk_size = chunk_size
-        self.chunk_overlap = chunk_overlap
+        self.embeddings_model_id = TEXT_EMBEDDINGS_MODEL
+        self.chunk_size = CHUNK_SIZE
+        self.chunk_overlap = CHUNK_OVERLAP
 
         # Initialize tokenizer
         try:
-            self.encoding = tiktoken.get_encoding(encoding_name)
+            self.encoding = tiktoken.get_encoding(ENCODING_NAME)
         except Exception as e:
-            print(f"Warning: Could not load encoding {encoding_name}, using fallback")
+            print(f"Warning: Could not load encoding {ENCODING_NAME}, using fallback")
             self.encoding = tiktoken.get_encoding('cl100k_base')
 
     def count_tokens(self, text: str) -> int:

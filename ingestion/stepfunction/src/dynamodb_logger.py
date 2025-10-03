@@ -101,7 +101,7 @@ def format_log_entry(log_entry: Dict[str, Any]) -> Dict[str, Any]:
         "timestamp": timestamp,
         "event_type": log_entry.get("event_type", "unknown"),
         "status": log_entry.get("status", "unknown"),
-        "file_key": log_entry.get("file_key", ""),
+        "file_name": log_entry.get("file_key", ""),
         "checksum": log_entry.get("checksum", ""),
         "metadata": log_entry.get("metadata", {}),
         "error_message": log_entry.get("error_message"),
