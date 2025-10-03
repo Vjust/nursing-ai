@@ -82,7 +82,7 @@ class RAGService:
                 for result in search_results
             ]
 
-            # confidence = self._calculate_confidence(search_results)
+            confidence = self._calculate_confidence(search_results)
 
             # self.dynamodb_logger.insert_conversation(
             #     question, sources, response, user_id=user_id
@@ -90,7 +90,7 @@ class RAGService:
             return ChatResponse(
                 answer=response,
                 sources=sources,
-                confidence=90.0,
+                confidence=confidence,
                 timestamp=datetime.now(timezone.utc),
                 processing_time="",
                 model=self.model_id,
