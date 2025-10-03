@@ -57,7 +57,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        const response = await fetch('http://localhost:8080/api/conversations/frontend_user');
+        const response = await fetch('http://localhost:8080/api/conversations/user1');
         const data = await response.json();
         if (data && Array.isArray(data.conversations)) {
           // Convert backend format to Message[]
@@ -139,7 +139,7 @@ const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: text,
-          user_id: 'frontend_user',
+          user_id: 'user1',
           chat_history: chatHistory.length > 0 ? chatHistory : undefined
         })
       });
@@ -147,7 +147,7 @@ const App: React.FC = () => {
 
       const systemMessage: Message = {
         id: generateId(),
-        text: data.response,
+        text: data.answer,
         sender: 'system',
         timestamp: new Date(),
         citations: data.sources || []
