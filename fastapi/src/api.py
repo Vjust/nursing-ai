@@ -12,11 +12,15 @@ from src.models.document import (
     ChatResponse,
     FeedbackRequest,
 )
-from src.services.opensearch_service import OpenSearchService
-from src.services.rag_service import RAGService
-
 from fastapi import FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
+
+from src.services.opensearch_service import OpenSearchService
+from src.services.rag_service import RAGService
+from src.services.ai_models import CheckRAGService
+
+RAG_DEFAULT_TIMEOUT = int(os.getenv("RAG_TIMEOUT", 30))
+
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -61,67 +65,6 @@ async def add_cors_header(request, call_next):
     return response
 
 
-@app.get("/api/health")
-async def health_check():
-    """
-    Comprehensive health check.
-
-    Checks OpenSearch connectivity and returns service status.
-
-    **GET /health**
-
-    **Response:**
-    - 200: JSON with status, services, and timestamp
-    """
-    try:
-        # Check OpenSearch connectivity
-        # opensearch_service = OpenSearchService()
-        # opensearch_healthy = await opensearch_service.health_check()
-        return {
-            "status": "healthy",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-    except Exception as e:
-        return {
-            "status": "unhealthy",
-            "error": str(e),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-
-
-@app.get("/api/opensearch-health")
-async def opensearch_health():
-    """
-    Comprehensive health check.
-
-    Checks OpenSearch connectivity and returns service status.
-
-    **GET /health**
-
-    **Response:**
-    - 200: JSON with status, services, and timestamp
-    """
-    try:
-        # Check OpenSearch connectivity
-        opensearch_service = OpenSearchService()
-        result = await opensearch_service.health_check()
-        if result["status"] == "healthy":
-            logger.info("OpenSearch is healthy.")
-
-            return {
-                "type": "opensearch_health",
-                "result": json.dumps(result),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
-    except Exception as e:
-        return {
-            "type": "opensearch_health",
-            "status": "unhealthy",
-            "error": str(e),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-
-
 @app.post("/chat", response_model=ChatResponse)
 async def generate_response(chat: ChatRequest):
     """
@@ -133,7 +76,6 @@ async def generate_response(chat: ChatRequest):
         opensearch_service = OpenSearchService()
         rag_service = RAGService(opensearch_service)
         question = chat.question
-        chat_history = chat.chat_history
         user_id = chat.user_id or "default_user"
 
         if not question or not question.strip():
@@ -141,18 +83,12 @@ async def generate_response(chat: ChatRequest):
                 status_code=400, detail="Question is required and cannot be empty"
             )
 
-        timeout_seconds = int(os.getenv("RAG_TIMEOUT", 30))
+        timeout_seconds = RAG_DEFAULT_TIMEOUT
         try:
-            if chat_history is not None:
-                response = await asyncio.wait_for(
-                    rag_service.generate_response(question, chat_history, user_id),
-                    timeout=timeout_seconds,
-                )
-            else:
-                response = await asyncio.wait_for(
-                    rag_service.generate_response(question, user_id=user_id),
-                    timeout=timeout_seconds,
-                )
+            response = await asyncio.wait_for(
+                rag_service.generate_response(question, user_id=user_id),
+                timeout=timeout_seconds,
+            )
             if not response:
                 raise HTTPException(
                     status_code=500, detail="Empty response from RAG service"
@@ -309,6 +245,159 @@ async def get_conversation(user_id: str, conversation_id: str):
     if convo:
         return convo
     raise HTTPException(status_code=404, detail="Conversation not found")
+
+
+@app.get("/api/health")
+async def health_check():
+    """
+    Comprehensive health check.
+
+    Checks OpenSearch connectivity and returns service status.
+
+    **GET /health**
+
+    **Response:**
+    - 200: JSON with status, services, and timestamp
+    """
+    try:
+        # Check OpenSearch connectivity
+        # opensearch_service = OpenSearchService()
+        # opensearch_healthy = await opensearch_service.health_check()
+        return {
+            "status": "healthy",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    except Exception as e:
+        return {
+            "status": "unhealthy",
+            "error": str(e),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+@app.get("/api/opensearch-health")
+async def opensearch_health():
+    """
+    Comprehensive health check.
+
+    Checks OpenSearch connectivity and returns service status.
+
+    **GET /health**
+
+    **Response:**
+    - 200: JSON with status, services, and timestamp
+    """
+    try:
+        # Check OpenSearch connectivity
+        opensearch_service = OpenSearchService()
+        result = await opensearch_service.health_check()
+        if result["status"] == "healthy":
+            logger.info("OpenSearch is healthy.")
+
+            return {
+                "type": "opensearch_health",
+                "result": json.dumps(result),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+    except Exception as e:
+        return {
+            "type": "opensearch_health",
+            "status": "unhealthy",
+            "error": str(e),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+@app.get("/api/chat-model-check")
+async def chat_model_check():
+    """
+    Test endpoint to verify the hello_world_ai method works.
+
+    Calls the RAGService hello_world_ai method which asks Bedrock "What is AI?"
+    and returns the response.
+
+    **GET /api/chat-test**
+
+    **Response:**
+    - 200: JSON with AI response and metadata
+    - 500: Error occurred
+    """
+    try:
+        rag_service = CheckRAGService()
+
+        # Call the hello_world_ai method
+        ai_response = await rag_service.check_nova_claude_35()
+
+        return {
+            "status": "success",
+            "message": "AI test completed",
+            "ai_response": ai_response,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    except Exception as e:
+        logging.error(f"Error in chat-test endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Chat test failed: {str(e)}")
+
+
+@app.get("/api/opensearch-query-docs")
+async def search_documents_endpoint(query: str, top_k: int = 5):
+    """
+    Search documents using vector similarity in OpenSearch.
+
+    **GET /api/search**
+
+    **Query Parameters:**
+    - query: str (required) - The search query text
+    - top_k: int (optional, default=5) - Number of results to return (max 20)
+
+    **Response:**
+    - 200: JSON with search results and metadata
+    - 400: Invalid query parameters
+    - 500: Search error
+    """
+    try:
+        # Validate parameters
+        if not query or not query.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Query parameter is required and cannot be empty",
+            )
+
+        if top_k < 1 or top_k > 20:
+            raise HTTPException(
+                status_code=400, detail="top_k must be between 1 and 20"
+            )
+
+        # Initialize OpenSearch service
+        opensearch_service = OpenSearchService()
+
+        # Perform search
+        search_results = await opensearch_service.search_documents(
+            query=query.strip(), top_k=top_k
+        )
+
+        # Get document stats for additional context
+        try:
+            stats = await opensearch_service.get_document_stats()
+        except Exception as e:
+            logger.warning(f"Could not fetch document stats: {e}")
+            stats = {"error": "Stats unavailable"}
+
+        return {
+            "status": "success",
+            "query": query,
+            "top_k": top_k,
+            "results_count": len(search_results),
+            "results": search_results,
+            "document_stats": stats,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error in search documents endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Search failed: {str(e)}")
 
 
 # app is already created above

@@ -1,13 +1,12 @@
-import logging
 import os
+import json
+import logging
 import urllib.parse
 from typing import Any, Dict, List
 
-# from arrow import get
 import boto3
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 from opensearchpy import OpenSearch, RequestsHttpConnection
-from sentence_transformers import SentenceTransformer
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -15,11 +14,45 @@ logging.basicConfig(
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
+DIMENSIONS = 1536  # Dimension for 'all-MiniLM-L6-v2' model
+TEXT_EMBEDDINGS_MODEL = "amazon.titan-embed-text-v1"
+ENCODING_NAME = "cl100k_base"  # OpenAI's encoding for text-embedding models
+CHUNK_SIZE = 1000  # Max tokens per chunk
+CHUNK_OVERLAP = 200  # Overlap tokens between chunks
+AWS_REGION = os.environ["AWS_REGION"]
+
 
 class OpenSearchService:
-    def ensure_client(self):
-        logger.info("Ensuring OpenSearch client is initialized")
+    def __init__(self):
+        self.host = os.environ["OPENSEARCH_DOMAIN_ENDPOINT"]
+        self.region = os.environ["AWS_REGION"]
+        self.embeddings_model_id = TEXT_EMBEDDINGS_MODEL
+        self.bedrock_client = boto3.client("bedrock-runtime", region_name=self.region)
+        self.index_name = os.environ["OPENSEARCH_INDEX_NAME"]
+        self.vector_dimension = DIMENSIONS  # Dimension for 'all-MiniLM-L6-v2' model
         self.client = self.get_opensearch_client(self.host, self.region)
+        logger.info(
+            f"OpenSearchService initialized with host: {self.host}, \
+                  region: {self.region}, index: {self.index_name}"
+        )
+
+    # TODO - since this is shared between ingestion and fastapi, move to common lib
+    def do_query_embedding(self, text: str) -> list:
+        """Generate embedding using Amazon Titan (same as indexing)"""
+        try:
+            body = json.dumps({"inputText": text})
+            response = self.bedrock_client.invoke_model(
+                body=body,
+                modelId=self.embeddings_model_id,
+                accept="application/json",
+                contentType="application/json",
+            )
+
+            response_body = json.loads(response["body"].read())
+            return response_body["embedding"]
+        except Exception as e:
+            logger.error(f"Error generating embedding: {e}")
+            raise e
 
     def check_opensearch_index(self, client: OpenSearch, index_name: str) -> bool:
         """
@@ -83,40 +116,21 @@ class OpenSearchService:
             logger.error(f"Failed to create OpenSearch client: {str(e)}")
             raise e
 
-    def __init__(self):
-        # Only set up config, do NOT connect to OpenSearch here
-        self.host = os.environ["OPENSEARCH_DOMAIN_ENDPOINT"]
-        self.region = os.environ["AWS_REGION"]
-        self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-        self.index_name = os.environ["OPENSEARCH_INDEX_NAME"]
-        self.vector_dimension = 384  # Dimension for 'all-MiniLM-L6-v2' model
-        self.client = self.get_opensearch_client(self.host, self.region)
-        logger.info(
-            f"OpenSearchService initialized with host: {self.host}, \
-                  region: {self.region}, index: {self.index_name}"
-        )
-
     async def search_documents(
         self, query: str, top_k: int = 5
     ) -> List[Dict[str, Any]]:
         """Search documents using vector similarity"""
         try:
-            self.ensure_client()
-            if self.client is None:
-                logger.error(
-                    "OpenSearch client is not initialized; cannot search documents."
-                )
-                raise Exception("OpenSearch client is not initialized")
             # Generate query embedding
-            query_embedding = self.embedding_model.encode([query])[0]
+            query_embedding = self.do_query_embedding(query)
 
             # Prepare search query
             search_body = {
                 "size": top_k,
                 "query": {
                     "knn": {
-                        "content_vector": {
-                            "vector": query_embedding.tolist(),
+                        "embedding": {  # Changed from "content_vector" to "embedding"
+                            "vector": query_embedding,
                             "k": top_k,
                         }
                     }
@@ -140,13 +154,14 @@ class OpenSearchService:
                 source = hit["_source"]
                 results.append(
                     {
+                        "_id": hit["_id"],
                         "document_id": source["document_id"],
                         "filename": source["filename"],
                         "content": source["content"],
                         "score": hit["_score"],
                         "chunk_index": source["chunk_index"],
                         "metadata": source.get("metadata", {}),
-                        "s3_key": source["s3_key"],
+                        "s3_key": source.get("s3_key", ""),
                     }
                 )
 
@@ -159,12 +174,6 @@ class OpenSearchService:
     async def get_document_stats(self) -> Dict[str, Any]:
         """Get statistics about indexed documents"""
         try:
-            self.ensure_client()
-            if self.client is None:
-                logger.error(
-                    "OpenSearch client is not initialized; cannot get document stats."
-                )
-                raise Exception("OpenSearch client is not initialized")
             # Get index stats
             stats = self.client.indices.stats(index=self.index_name)
 
@@ -198,7 +207,6 @@ class OpenSearchService:
         """Check if OpenSearch service is healthy and return detailed status"""
         try:
             logger.info("Performing health check on OpenSearch service")
-            self.ensure_client()
             if self.client is None:
                 logger.error(
                     "OpenSearch client is not initialized; cannot perform health check."

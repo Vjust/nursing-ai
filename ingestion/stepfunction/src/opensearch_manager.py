@@ -54,9 +54,36 @@ def lambda_handler(event, context):
                 'statusCode': 200,
                 'body': response
             }
+
+        #  {
+        #   "query_all_docs": true
+        # }
         if event.get("query_all_docs"):
             index_name = env_opensearch_index_name
             response = get_all_docs(client, index_name)
+            return {
+                'statusCode': 200,
+                'body': response
+            }
+
+        #  {
+        #   "test_ai_model": true
+        # }
+        if event.get("test_ai_model"):
+            response = test_ai_model()
+            return {
+                'statusCode': 200,
+                'body': response
+            }
+
+        ## Caution: This will delete all documents in the index !!!
+        ## adding a random string to avoid accidental deletes
+        #  {
+        #   "clear_all_docs_xxxxx": "xxxxx"
+        # }
+        if event.get("clear_all_docs_43896734"):
+            index_name = env_opensearch_index_name
+            response = clear_all_documents(client, index_name, random_string="43896734")
             return {
                 'statusCode': 200,
                 'body': response
@@ -231,11 +258,14 @@ def bulk_insert_documents(client, index_name, documents):
         logger.error(f"Bulk insert error: {str(e)}")
         raise
 
-def delete_index(client, index_name):
+def delete_index(client, index_name, random_string: str) -> dict:
     """
     Delete an index (use with caution)
     """
     try:
+        if not random_string or random_string != "43896734":
+            raise ValueError("Invalid or missing random string for confirmation")
+
         if client.indices.exists(index=index_name):
             response = client.indices.delete(index=index_name)
             return response
@@ -464,6 +494,43 @@ def get_documents_by_file_key(client: OpenSearch, index_name: str, file_key: str
         logger.error(f"Error retrieving documents for file_key {file_key}: {str(e)}")
         raise e
 
+
+def test_ai_model() -> str:
+
+    # Initialize the Bedrock client
+    bedrock_runtime = boto3.client(
+        service_name='bedrock-runtime',
+        region_name='us-east-1'  # Change to your region
+    )
+
+    # Model ID for Claude 3.5 Sonnet
+    model_id = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+
+    # Prepare the request using the Messages API format
+    request_body = json.dumps({
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": 1000,
+        "messages": [
+            {
+                "role": "user",
+                "content": "What is AI?"
+            }
+        ]
+    })
+
+    # Invoke the model
+    response = bedrock_runtime.invoke_model(
+        modelId=model_id,
+        body=request_body
+    )
+
+    # Parse and print the response
+    response_body = json.loads(response['body'].read())
+    answer = response_body['content'][0]['text']
+
+    return response_body
+
+
 def get_all_docs(client: OpenSearch, index_name: str) -> dict:
     """
     Retrieve up to 100 documents from the specified index
@@ -516,4 +583,50 @@ def get_all_docs(client: OpenSearch, index_name: str) -> dict:
 
     except Exception as e:
         logger.error(f"Error retrieving all documents from index {index_name}: {str(e)}")
+        raise e
+
+def clear_all_documents(client: OpenSearch, index_name: str, random_string: str) -> dict:
+    """
+    Delete all documents from an index while keeping the index structure
+
+    Args:
+        client: OpenSearch client instance
+        index_name: Name of the OpenSearch index to clear
+
+    Returns:
+        dict: Response from the delete operation
+    """
+    try:
+        if not random_string or random_string != "43896734":
+            raise ValueError("Invalid or missing random string for confirmation")
+
+        # Check if index exists
+        if not client.indices.exists(index=index_name):
+            return {"error": f"Index '{index_name}' does not exist"}
+
+        # Delete all documents using delete_by_query
+        delete_body = {
+            "query": {
+                "match_all": {}  # Match all documents
+            }
+        }
+
+        response = client.delete_by_query(
+            index=index_name,
+            body=delete_body,
+            refresh=True  # Refresh immediately to make changes visible
+        )
+
+        deleted_count = response.get('deleted', 0)
+        logger.info(f"Cleared {deleted_count} documents from index '{index_name}'")
+
+        return {
+            "success": True,
+            "deleted_count": deleted_count,
+            "took": response.get('took'),
+            "message": f"Successfully cleared {deleted_count} documents from index '{index_name}'"
+        }
+
+    except Exception as e:
+        logger.error(f"Error clearing documents from index '{index_name}': {str(e)}")
         raise e

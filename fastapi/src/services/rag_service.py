@@ -4,10 +4,9 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-# from arrow import get
 import boto3
 from src.models.document import ChatMessage, ChatResponse, SearchResult
-from src.services.ai_models import get_gpt_model
+from src.services.ai_models import get_gpt_model_id
 from src.services.dynamodb_service import DynamoDBService
 
 logger = logging.getLogger(__name__)
@@ -25,7 +24,7 @@ class RAGService:
         # RAG configuration
         self.max_context_length = 4000
         self.temperature = 0.7
-        self.model_id = get_gpt_model()
+        self.model_id = get_gpt_model_id()
 
         # DynamoDB logger
         self.dynamodb_logger = DynamoDBService()
@@ -38,16 +37,14 @@ class RAGService:
     ) -> ChatResponse:
         """Generate a RAG-based response using document context"""
 
-        import time
-
-        start_time = time.time()
         try:
             search_results = await self.opensearch_service.search_documents(
                 query=question, top_k=5
             )
 
+            logging.info(f"Search results: {search_results}")
+
             if not search_results:
-                processing_time = f"{round(time.time() - start_time, 3)}s"
                 return ChatResponse(
                     answer=(
                         "I don't have enough information to answer your question. "
@@ -56,7 +53,7 @@ class RAGService:
                     sources=[],
                     confidence=0.0,
                     timestamp=datetime.now(timezone.utc),
-                    processing_time=processing_time,
+                    processing_time="",
                     model=self.model_id,
                 )
 
@@ -85,13 +82,12 @@ class RAGService:
             self.dynamodb_logger.insert_conversation(
                 question, sources, response, user_id=user_id
             )
-            processing_time = f"{round(time.time() - start_time, 3)}s"
             return ChatResponse(
                 answer=response,
                 sources=sources,
                 confidence=confidence,
                 timestamp=datetime.now(timezone.utc),
-                processing_time=processing_time,
+                processing_time="",
                 model=self.model_id,
             )
 

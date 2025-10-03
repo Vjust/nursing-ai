@@ -24,14 +24,12 @@ USER appuser
 # Expose port
 EXPOSE 8000
 
-# Health check
-# HEALTHCHECK --interval=30s --timeout=30s --start-period=5s --retries=3 \
-#     CMD curl -f http://localhost:8000/health || exit 1
-
 
 ENV OPENSEARCH_DOMAIN_ENDPOINT="https://vpc-nursing-ai-dev-r4kuoie2ndedvnghm4hjoneppu.us-east-1.es.amazonaws.com"
 ENV OPENSEARCH_INDEX_NAME="nursing-ai-index"
 ENV AWS_REGION="us-east-1"
-ENV CONVERSATIONS_TABLE_NAME="chatbot-conversations"
+ENV CONVERSATIONS_TABLE_NAME="nursing-ai-dev-dc3f2608-chatbot-conversations"
+ENV CONFIG_TABLE_NAME="nursing-ai-dev-dc3f2608-chatbot-config"
+
 # Run the application
 CMD ["python", "main.py"]

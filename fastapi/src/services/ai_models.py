@@ -1,30 +1,43 @@
 """
 AI Models Configuration Module
-
-This module provides centralized configuration and access to AI models
-including GPT models, text embeddings, and sentence transformers.
 """
 
+import json
+import logging
+import boto3
+
+logger = logging.getLogger(__name__)
 
 # Model Constants
-GPT_MODEL = "gpt-4"
-TEXT_EMBEDDINGS_MODEL = "text-embedding-ada-002"
+GPT_MODEL = "anthropic.claude-3-sonnet-20240229-v1:0"
+TEXT_EMBEDDINGS_MODEL = "amazon.titan-embed-text-v1"
+# embedding at ingestion should match search model
+# TEXT_EMBEDDINGS_MODEL = "text-embedding-ada-002"
 SENTENCE_TRANSFORMER_MODEL = "all-MiniLM-L6-v2"
 
 # Alternative model options (for easy switching)
+# listed for reference
 GPT_MODEL_OPTIONS = {
-    "gpt-4": "gpt-4",
-    "gpt-4-turbo": "gpt-4-turbo-preview",
-    "gpt-3.5": "gpt-3.5-turbo",
-    "gpt-3.5-turbo": "gpt-3.5-turbo-16k",
+    "claude-3-sonnet": "anthropic.claude-3-sonnet-20240229-v1:0",
+    "nova-micro": "amazon.nova-micro-v1:0",
+    "gpt-oss": "openai.gpt-oss-120b-1:0",
+    "gpt-4-turbo": "openai.gpt-4-turbo-0613",
+    "gpt-3-5-turbo": "openai.gpt-3-5-turbo-0301",
+    "claude-sonnet-4": "anthropic.claude-sonnet-4-20250514-v1:0",
+    "claude-sonnet-3.5": "anthropic.claude-sonnet-3-5-20240620-v1:0",
 }
 
+# Alternative model options (for easy switching)
+# listed for reference
 TEXT_EMBEDDINGS_OPTIONS = {
     "ada-002": "text-embedding-ada-002",
     "ada-003": "text-embedding-3-small",
     "ada-large": "text-embedding-3-large",
+    "titan-text": "amazon.titan-embed-g1-text-02",
 }
 
+# Alternative model options (for easy switching)
+# listed for reference
 SENTENCE_TRANSFORMER_OPTIONS = {
     "mini-lm": "all-MiniLM-L6-v2",
     "mpnet": "all-mpnet-base-v2",
@@ -33,76 +46,31 @@ SENTENCE_TRANSFORMER_OPTIONS = {
 }
 
 
-def get_gpt_model() -> str:
-    """
-    Get the configured GPT model name.
-
-    Returns:
-        str: The GPT model identifier
-    """
+def get_gpt_model_id() -> str:
     return GPT_MODEL
 
 
-def get_text_embeddings_model() -> str:
-    """
-    Get the configured text embeddings model name.
-
-    Returns:
-        str: The text embeddings model identifier
-    """
+def get_text_embeddings_model_id() -> str:
     return TEXT_EMBEDDINGS_MODEL
 
 
-def get_sentence_transformer_model() -> str:
-    """
-    Get the configured sentence transformer model name.
-
-    Returns:
-        str: The sentence transformer model identifier
-    """
+def get_sentence_transformer_model_id() -> str:
     return SENTENCE_TRANSFORMER_MODEL
 
 
 def get_available_gpt_models() -> dict:
-    """
-    Get all available GPT model options.
-
-    Returns:
-        dict: Dictionary of available GPT models
-    """
     return GPT_MODEL_OPTIONS.copy()
 
 
 def get_available_embeddings_models() -> dict:
-    """
-    Get all available text embeddings model options.
-
-    Returns:
-        dict: Dictionary of available embeddings models
-    """
     return TEXT_EMBEDDINGS_OPTIONS.copy()
 
 
 def get_available_sentence_transformer_models() -> dict:
-    """
-    Get all available sentence transformer model options.
-
-    Returns:
-        dict: Dictionary of available sentence transformer models
-    """
     return SENTENCE_TRANSFORMER_OPTIONS.copy()
 
 
 def set_gpt_model(model_key: str) -> bool:
-    """
-    Set the GPT model using a predefined key.
-
-    Args:
-        model_key: Key from GPT_MODEL_OPTIONS
-
-    Returns:
-        bool: True if model was set successfully, False otherwise
-    """
     if model_key in GPT_MODEL_OPTIONS:
         global GPT_MODEL
         GPT_MODEL = GPT_MODEL_OPTIONS[model_key]
@@ -111,15 +79,6 @@ def set_gpt_model(model_key: str) -> bool:
 
 
 def set_text_embeddings_model(model_key: str) -> bool:
-    """
-    Set the text embeddings model using a predefined key.
-
-    Args:
-        model_key: Key from TEXT_EMBEDDINGS_OPTIONS
-
-    Returns:
-        bool: True if model was set successfully, False otherwise
-    """
     if model_key in TEXT_EMBEDDINGS_OPTIONS:
         global TEXT_EMBEDDINGS_MODEL
         TEXT_EMBEDDINGS_MODEL = TEXT_EMBEDDINGS_OPTIONS[model_key]
@@ -128,15 +87,6 @@ def set_text_embeddings_model(model_key: str) -> bool:
 
 
 def set_sentence_transformer_model(model_key: str) -> bool:
-    """
-    Set the sentence transformer model using a predefined key.
-
-    Args:
-        model_key: Key from SENTENCE_TRANSFORMER_OPTIONS
-
-    Returns:
-        bool: True if model was set successfully, False otherwise
-    """
     if model_key in SENTENCE_TRANSFORMER_OPTIONS:
         global SENTENCE_TRANSFORMER_MODEL
         SENTENCE_TRANSFORMER_MODEL = SENTENCE_TRANSFORMER_OPTIONS[model_key]
@@ -145,14 +95,214 @@ def set_sentence_transformer_model(model_key: str) -> bool:
 
 
 def get_model_config() -> dict:
-    """
-    Get the current model configuration.
-
-    Returns:
-        dict: Current configuration of all models
-    """
     return {
-        "gpt_model": get_gpt_model(),
-        "text_embeddings_model": get_text_embeddings_model(),
-        "sentence_transformer_model": get_sentence_transformer_model(),
+        "gpt_model": get_gpt_model_id(),
+        "text_embeddings_model": get_text_embeddings_model_id(),
+        "sentence_transformer_model": get_sentence_transformer_model_id(),
     }
+
+
+class CheckRAGService:
+    def __init__(self):
+        pass
+
+    # doesnt work - if no IAM role with Bedrock access
+    async def list_all_models(self) -> str:
+        # Initialize the Bedrock client (not bedrock-runtime)
+        try:
+            bedrock_client = boto3.client(
+                service_name="bedrock",  # Use 'bedrock' not 'bedrock-runtime'
+                region_name="us-east-1",  # Change to your region
+            )
+
+            response = bedrock_client.list_foundation_models()
+            return response
+        except Exception as e:
+            logger.error(f"Error in list_all_models method: {e}")
+            raise Exception(f"Failed to execute list_all_models: {e}")
+
+    async def check_nova_claude_35(self) -> str:
+        # Initialize the Bedrock client
+        bedrock_runtime = boto3.client(
+            service_name="bedrock-runtime",
+            region_name="us-east-1",  # Change to your region
+        )
+
+        # Model ID for Claude 3.5 Sonnet
+        model_id = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+
+        # Prepare the request using the Messages API format
+        request_body = json.dumps(
+            {
+                "anthropic_version": "bedrock-2023-05-31",
+                "max_tokens": 1000,
+                "messages": [{"role": "user", "content": "What is AI?"}],
+            }
+        )
+
+        # Invoke the model
+        response = bedrock_runtime.invoke_model(modelId=model_id, body=request_body)
+
+        # Parse and print the response
+        response_body = json.loads(response["body"].read())
+        # answer = response_body["content"][0]["text"]
+
+        return response_body
+
+    # "anthropic.claude-sonnet-4-20250514-v1:0"
+    # "modelId": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+    async def check_nova_micro(self) -> str:
+        """using Amazon Nova Micro (simplest model with ON_DEMAND support)"""
+        try:
+            # Initialize the Bedrock client
+            bedrock_runtime = boto3.client(
+                service_name="bedrock-runtime",
+                region_name="us-east-1",  # Change to your region
+            )
+
+            # Use Amazon Nova Micro - simplest model with ON_DEMAND support
+            model_id = "amazon.nova-micro-v1:0"
+            question = "What is AI? Please provide a clear and concise explanation."
+
+            # Nova uses simple message format
+            body = json.dumps(
+                {
+                    "messages": [{"role": "user", "content": [{"text": question}]}],
+                    "inferenceConfig": {"maxTokens": 500, "temperature": 0.7},
+                }
+            )
+
+            logger.error(f"Using Nova Micro model: {model_id}")
+            logger.error(f"Question: {question}")
+            logger.error(f"Request body: {body}")
+
+            response = bedrock_runtime.invoke_model(
+                body=body,
+                modelId=model_id,
+                accept="application/json",
+                contentType="application/json",
+            )
+
+            logger.error(f"Response from Bedrock: {response}")
+
+            response_body = json.loads(response.get("body").read())
+
+            # Nova returns the response in 'output' -> 'message' -> 'content'
+            output = response_body.get("output", {})
+            message = output.get("message", {})
+            content = message.get("content", [])
+
+            if content and len(content) > 0:
+                completion = content[0].get("text", "").strip()
+            else:
+                completion = "No response received"
+
+            logger.info("Nova Micro hello_world_ai executed successfully")
+            return completion
+
+        except Exception as e:
+            logger.error(f"Error in hello_world_ai method: {e}")
+            raise Exception(f"Failed to execute hello_world_ai: {e}")
+
+    # did not work
+    async def check_gpt_oss(self) -> str:
+        """using Amazon GPT-OSS (Open Source)"""
+        try:
+            # Initialize the Bedrock client
+            bedrock_runtime = boto3.client(
+                service_name="bedrock-runtime",
+                region_name="us-west-1",  # Change to your region
+            )
+
+            # Prepare the request
+            model_id = "openai.gpt-oss-120b-1:0"
+            question = "What is AI"
+
+            # Format the request body with the required prompt format
+            # prompt = f"System:\n\nHuman: {question}\n\nAssistant:"
+            prompt = f"\n\nHuman: {question}\n\nAssistant: "
+
+            # logger.info(f"Prompt: {prompt}")
+            logger.error(f"model_id: {model_id} question: {question}")
+            logger.error(f"Prompt: {prompt} model_id: {model_id} question: {question}")
+
+            request_body = json.dumps(
+                {
+                    "prompt": prompt,
+                    "max_tokens_to_sample": 1000,
+                    "temperature": 0.7,
+                    "top_p": 1,
+                }
+            )
+
+            # Invoke the model
+            response = bedrock_runtime.invoke_model(
+                modelId=model_id,
+                contentType="application/json",
+                accept="application/json",
+                body=request_body,
+            )
+
+            # Parse the response
+            response_body = json.loads(response["body"].read())
+            answer = response_body["completion"]
+            return answer
+
+        except Exception as e:
+            logger.error(f"Error in hello_world_ai method: {e}")
+            raise Exception(f"Failed to execute hello_world_ai: {e}")
+
+
+# this endpoint is disabled for now (needs IAM role with appropriate
+# Bedrock access)
+# @app.get("/api/list-models-in-account")
+# async def list_models_in_account():
+#     """
+#     List all models available in the AWS account.
+
+#     **GET /api/list-models-in-account**
+
+#     **Response:**
+#     - 200: JSON with model IDs and names
+#     - 500: Error occurred
+#     """
+#     try:
+#         rag_service = CheckRAGService()
+#         models = await rag_service.list_all_models()
+#         return {
+#             "status": "success",
+#             "models": models,
+#             "timestamp": datetime.now(timezone.utc).isoformat(),
+#         }
+#     except Exception as e:
+#         logging.error(f"Error listing models: {e}")
+#         raise HTTPException(status_code=500, detail="Internal server error")
+
+
+# this code is from ingestion (if we ever change the model)
+# embeddings generation code for reference
+# Prepare the request body based on the model
+# if 'titan' in self.model_id.lower():
+#     # Amazon Titan Embed model format
+#     body = json.dumps({
+#         "inputText": chunk.text
+#     })
+# elif 'cohere' in self.model_id.lower():
+#     # Cohere embed model format
+#     body = json.dumps({
+#         "texts": [chunk.text],
+#         "input_type": "search_document"
+#     })
+# else:
+#     # Generic format - adjust based on your specific model
+#     body = json.dumps({
+#         "inputText": chunk.text
+#     })
+
+# Extract embedding based on model type
+# if 'titan' in self.model_id.lower():
+#     embedding = response_body.get('embedding', [])
+# elif 'cohere' in self.model_id.lower():
+#     embedding = response_body.get('embeddings', [[]])[0]
+# else:
+#     embedding = response_body.get('embedding', [])

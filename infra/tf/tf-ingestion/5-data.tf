@@ -57,25 +57,6 @@ data "archive_file" "duplicate_check" {
 
 
 
-resource "null_resource" "copy_start_pipeline" {
-  triggers = {
-    always_run = timestamp()
-  }
-  provisioner "local-exec" {
-    command = <<EOT
-      rsync -a ../../../ingestion/stepfunction/src/start_pipeline.py ${path.module}/lambdas/start_pipeline/
-      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/start_pipeline/
-    EOT
-  }
-}
-data "archive_file" "start_pipeline" {
-  type        = "zip"
-  source_dir  = "${path.module}/lambdas/start_pipeline"
-  output_path = "${path.module}/lambdas/start_pipeline.zip"
-  depends_on  = [null_resource.copy_start_pipeline]
-}
-
-
 resource "null_resource" "copy_dynamodb_logger" {
   triggers = {
     always_run = timestamp()
@@ -110,24 +91,6 @@ data "archive_file" "s3_download" {
   source_dir  = "${path.module}/lambdas/s3_download"
   output_path = "${path.module}/lambdas/s3_download.zip"
   depends_on  = [null_resource.copy_s3_download]
-}
-
-resource "null_resource" "copy_opensearch_upload" {
-  triggers = {
-    always_run = timestamp()
-  }
-  provisioner "local-exec" {
-    command = <<EOT
-      rsync -a ../../../ingestion/stepfunction/src/opensearch_upload.py ${path.module}/lambdas/opensearch_upload/
-      rsync -a ../../../ingestion/stepfunction/src/utils.py ${path.module}/lambdas/opensearch_upload/
-    EOT
-  }
-}
-data "archive_file" "opensearch_upload" {
-  type        = "zip"
-  source_dir  = "${path.module}/lambdas/opensearch_upload"
-  output_path = "${path.module}/lambdas/opensearch_upload.zip"
-  depends_on  = [null_resource.copy_opensearch_upload]
 }
 
 

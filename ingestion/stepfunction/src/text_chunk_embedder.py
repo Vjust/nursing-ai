@@ -1,8 +1,18 @@
-import boto3
+import os
 import json
 from typing import List, Dict, Any
-import tiktoken
+
+import boto3
 from dataclasses import dataclass
+import tiktoken
+
+# need to come from system-wide config
+# TODO pull from config table
+TEXT_EMBEDDINGS_MODEL = "amazon.titan-embed-text-v1"
+ENCODING_NAME = 'cl100k_base'  # OpenAI's encoding for text-embedding models
+CHUNK_SIZE = 1000  # Max tokens per chunk
+CHUNK_OVERLAP = 200  # Overlap tokens between chunks
+AWS_REGION = os.environ['AWS_REGION']
 
 @dataclass
 class TextChunk:
@@ -17,10 +27,10 @@ class TextChunkerEmbedder:
     def __init__(
         self,
         aws_region: str = 'us-east-1',
-        model_id: str = 'amazon.titan-embed-text-v1',
-        chunk_size: int = 1000,
-        chunk_overlap: int = 200,
-        encoding_name: str = 'cl100k_base'  # OpenAI's encoding for text-embedding models
+        embeddings_model_id: str = TEXT_EMBEDDINGS_MODEL,
+        chunk_size: int = CHUNK_SIZE,
+        chunk_overlap: int = CHUNK_OVERLAP,
+        encoding_name: str = ENCODING_NAME
     ):
         """
         Initialize the text chunker and embedder.
@@ -36,7 +46,7 @@ class TextChunkerEmbedder:
             service_name='bedrock-runtime',
             region_name=aws_region
         )
-        self.model_id = model_id
+        self.embeddings_model_id = embeddings_model_id
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
 
@@ -149,42 +159,22 @@ class TextChunkerEmbedder:
 
         for chunk in chunks:
             try:
-                # Prepare the request body based on the model
-                if 'titan' in self.model_id.lower():
-                    # Amazon Titan Embed model format
-                    body = json.dumps({
-                        "inputText": chunk.text
-                    })
-                elif 'cohere' in self.model_id.lower():
-                    # Cohere embed model format
-                    body = json.dumps({
-                        "texts": [chunk.text],
-                        "input_type": "search_document"
-                    })
-                else:
-                    # Generic format - adjust based on your specific model
-                    body = json.dumps({
-                        "inputText": chunk.text
-                    })
+                body = json.dumps({
+                    "inputText": chunk.text
+                })
 
                 # Make the API call
                 response = self.bedrock_client.invoke_model(
                     body=body,
-                    modelId=self.model_id,
+                    modelId=self.embeddings_model_id,
                     accept='application/json',
                     contentType='application/json'
                 )
 
                 # Parse response
                 response_body = json.loads(response.get('body').read())
+                embedding = response_body.get('embedding', [])
 
-                # Extract embedding based on model type
-                if 'titan' in self.model_id.lower():
-                    embedding = response_body.get('embedding', [])
-                elif 'cohere' in self.model_id.lower():
-                    embedding = response_body.get('embeddings', [[]])[0]
-                else:
-                    embedding = response_body.get('embedding', [])
 
                 result = {
                     'chunk_id': chunk.chunk_id,
