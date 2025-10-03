@@ -1,8 +1,12 @@
 import json
 import logging
+
+# from math import log
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+# from typing_extensions import Required
 
 import boto3
 from src.models.document import ChatMessage, ChatResponse, SearchResult
@@ -29,7 +33,7 @@ class RAGService:
         # DynamoDB logger
         self.dynamodb_logger = DynamoDBService()
 
-    async def generate_response(
+    async def chat_generate_response(
         self,
         question: str,
         chat_history: Optional[List[ChatMessage]] = None,
@@ -58,18 +62,19 @@ class RAGService:
                 )
 
             context = self._prepare_context(search_results)
-            conversation_history = self._prepare_conversation_history(chat_history)
+            logger.info(f"from prepare Context: {context}")
+            # conversation_history = self._prepare_conversation_history(chat_history)
 
             response = await self._generate_llm_response(
                 question=question,
                 context=context,
-                conversation_history=conversation_history,
+                conversation_history=[],
             )
 
             sources = [
                 SearchResult(
-                    document_id=result["document_id"],
-                    filename=result["filename"],
+                    document_id=result["_id"],
+                    filename=result["file_key"],
                     content=result["content"],
                     score=result["score"],
                     metadata=result.get("metadata", {}),
@@ -77,15 +82,15 @@ class RAGService:
                 for result in search_results
             ]
 
-            confidence = self._calculate_confidence(search_results)
+            # confidence = self._calculate_confidence(search_results)
 
-            self.dynamodb_logger.insert_conversation(
-                question, sources, response, user_id=user_id
-            )
+            # self.dynamodb_logger.insert_conversation(
+            #     question, sources, response, user_id=user_id
+            # )
             return ChatResponse(
                 answer=response,
                 sources=sources,
-                confidence=confidence,
+                confidence=90.0,
                 timestamp=datetime.now(timezone.utc),
                 processing_time="",
                 model=self.model_id,
@@ -96,10 +101,11 @@ class RAGService:
             raise Exception(f"Failed to generate response: {e}")
 
     def _prepare_context(self, search_results: List[Dict[str, Any]]) -> str:
+        logger.info("Preparing context...")
         context_parts = []
         for i, result in enumerate(search_results, 1):
             content = result["content"].strip()
-            filename = result["filename"]
+            filename = result["file_key"]
             if len(content) > 500:
                 content = content[:500] + "..."
             context_parts.append(f"Document {i} ({filename}): \n{content}\n")
@@ -120,6 +126,7 @@ class RAGService:
     ) -> str:
         """Generate response using AWS Bedrock"""
         try:
+            logger.info("In _generate_llm_response")
             # Prepare prompt for Bedrock
             prompt = (
                 "You are a helpful AI assistant that answers questions "
@@ -129,25 +136,46 @@ class RAGService:
                 "Always cite the source documents when providing information.\n\n"
                 f"Context: \n{context}\n"
             )
-            # Add conversation history
-            for msg in conversation_history:
-                prompt += f"{msg['role'].capitalize()}: {msg['content']}\n"
+            # # Add conversation history
+            # for msg in conversation_history:
+            #     prompt += f"{msg['role'].capitalize()}: {msg['content']}\n"
             prompt += f"User: {question}\nAssistant: "
+
+            request_body = json.dumps(
+                {
+                    "anthropic_version": "bedrock-2023-05-31",
+                    "max_tokens": 1000,
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+            )
+            logger.info(f"In _generate_llm_response request_body: {request_body}")
 
             response = self.bedrock_client.invoke_model(
                 modelId=self.model_id,
                 contentType="application/json",
                 accept="application/json",
-                body=json.dumps(
-                    {
-                        "prompt": prompt,
-                        "max_tokens_to_sample": 1000,
-                        "temperature": self.temperature,
-                    }
-                ),
+                body=request_body,
             )
-            response_body = json.loads(response["body"].read())
-            content = response_body.get("completion", "").strip()
+
+            logger.info(f"In _generate_llm_response response from llm: {response}")
+
+            # Handle StreamingBody properly - read the bytes and decode
+            streaming_body = response["body"]
+            raw_response = streaming_body.read().decode("utf-8")
+            logger.info(f"Raw response body: {raw_response}")
+
+            response_body = json.loads(raw_response)
+            logger.info(f"Parsed response body: {response_body}")
+
+            # For Anthropic Claude models, the response structure is different
+            if "content" in response_body:
+                # Extract from the content array
+                content = response_body["content"][0]["text"].strip()
+            else:
+                # Fallback for other response formats
+                content = response_body.get("completion", "").strip()
+
+            logger.info(f"Extracted content: {content}")
             return content
 
         except Exception as e:

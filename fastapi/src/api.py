@@ -65,8 +65,8 @@ async def add_cors_header(request, call_next):
     return response
 
 
-@app.post("/chat", response_model=ChatResponse)
-async def generate_response(chat: ChatRequest):
+@app.post("/api/chat", response_model=ChatResponse)
+async def do_chat(chat: ChatRequest):
     """
     Generate a RAG-based answer to a user question using document context.
     Request body: ChatRequest
@@ -86,7 +86,7 @@ async def generate_response(chat: ChatRequest):
         timeout_seconds = RAG_DEFAULT_TIMEOUT
         try:
             response = await asyncio.wait_for(
-                rag_service.generate_response(question, user_id=user_id),
+                rag_service.chat_generate_response(question, user_id=user_id),
                 timeout=timeout_seconds,
             )
             if not response:
@@ -155,7 +155,7 @@ async def feedback(request: FeedbackRequest):
 
 @app.get("/api/documents/{document_id}")
 async def get_document(
-    document_id: str = Path(..., description="Document ID to retrieve")
+    document_id: str = Path(..., description="Document ID to retrieve"),
 ):
     """
     Retrieve a specific document from Opensearch.
@@ -178,7 +178,7 @@ async def get_document(
 
 @app.get("/api/documents/{document_id}/summary")
 async def get_document_summary(
-    document_id: str = Path(..., description="Document ID to summarize")
+    document_id: str = Path(..., description="Document ID to summarize"),
 ):
     """
     Generate a summary for a specific document in Opensearch.
@@ -326,7 +326,7 @@ async def chat_model_check():
         rag_service = CheckRAGService()
 
         # Call the hello_world_ai method
-        ai_response = await rag_service.check_nova_claude_35()
+        ai_response = await rag_service.check_claude_35()
 
         return {
             "status": "success",

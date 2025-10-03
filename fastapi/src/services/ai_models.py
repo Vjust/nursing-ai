@@ -4,6 +4,7 @@ AI Models Configuration Module
 
 import json
 import logging
+from typing import Any
 import boto3
 
 logger = logging.getLogger(__name__)
@@ -11,7 +12,7 @@ logger = logging.getLogger(__name__)
 # Model Constants
 GPT_MODEL = "anthropic.claude-3-sonnet-20240229-v1:0"
 TEXT_EMBEDDINGS_MODEL = "amazon.titan-embed-text-v1"
-# embedding at ingestion should match search model
+# embedding at ingestion should match search modelr
 # TEXT_EMBEDDINGS_MODEL = "text-embedding-ada-002"
 SENTENCE_TRANSFORMER_MODEL = "all-MiniLM-L6-v2"
 
@@ -94,7 +95,7 @@ def set_sentence_transformer_model(model_key: str) -> bool:
     return False
 
 
-def get_model_config() -> dict:
+def get_model_config() -> dict[str, Any]:
     return {
         "gpt_model": get_gpt_model_id(),
         "text_embeddings_model": get_text_embeddings_model_id(),
@@ -121,7 +122,7 @@ class CheckRAGService:
             logger.error(f"Error in list_all_models method: {e}")
             raise Exception(f"Failed to execute list_all_models: {e}")
 
-    async def check_nova_claude_35(self) -> str:
+    async def check_claude_35(self) -> str:
         # Initialize the Bedrock client
         bedrock_runtime = boto3.client(
             service_name="bedrock-runtime",
