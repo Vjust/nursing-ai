@@ -42,8 +42,8 @@ class RAGService:
         """Generate a RAG-based response using document context"""
 
         try:
-            search_results = await self.opensearch_service.search_documents(
-                query=question, top_k=5
+            search_results = await self.opensearch_service.hybrid_search(
+                query_text=question, top_k=5
             )
 
             logging.info(f"Search results: {search_results}")

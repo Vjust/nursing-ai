@@ -116,6 +116,79 @@ class OpenSearchService:
             logger.error(f"Failed to create OpenSearch client: {str(e)}")
             raise e
 
+    def hybrid_search(self, query_text: str, top_k: int = 5) -> List[Dict[str, Any]]:
+        """
+        Perform hybrid search (text + vector)
+        """
+
+        query_vector = self.do_query_embedding(query_text)
+        search_body = {
+            "size": top_k,
+            "query": {
+                "bool": {
+                    "should": [
+                        {
+                            "multi_match": {
+                                "query": query_text,
+                                "fields": ["content"],
+                                "type": "best_fields",
+                            }
+                        },
+                        {"knn": {"embedding": {"vector": query_vector, "k": top_k}}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            },
+            "_source": [
+                "id",
+                "content",
+                "category",
+                "timestamp",
+                "file_key",
+                "file_path",
+                "chunk_id",
+                "metadata",
+            ],
+        }
+
+        try:
+            response = self.client.search(index=self.index_name, body=search_body)
+            logger.info(
+                f"Hybrid search completed. \
+                Found {len(response['hits']['hits'])} results"
+            )
+
+            # Format results to show content clearly
+            formatted_results = []
+            for hit in response["hits"]["hits"]:
+                source = hit["_source"]
+                formatted_results.append(
+                    {
+                        "_id": hit["_id"],
+                        "file_key": source.get("file_key", ""),
+                        "file_path": source.get("file_path", ""),
+                        "chunk_id": source.get("chunk_id", ""),
+                        "content": source.get("content", ""),
+                        "category": source.get("category", ""),
+                        "timestamp": source.get("timestamp", ""),
+                        "score": hit["_score"],
+                        "metadata": source.get("metadata", {}),
+                    }
+                )
+
+            # Calculate total hits with fallback
+            if "total" in response["hits"]:
+                total_hits = response["hits"]["total"]["value"]
+            else:
+                total_hits = len(response["hits"]["hits"])
+
+            logger.info(f"Total hits for hybrid_search{query_text}: {total_hits}")
+
+            return formatted_results
+        except Exception as e:
+            logger.error(f"Error performing hybrid search: {str(e)}")
+            raise e
+
     async def search_documents(
         self, query: str, top_k: int = 5
     ) -> List[Dict[str, Any]]:
