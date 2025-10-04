@@ -116,7 +116,9 @@ class OpenSearchService:
             logger.error(f"Failed to create OpenSearch client: {str(e)}")
             raise e
 
-    def hybrid_search(self, query_text: str, top_k: int = 5) -> List[Dict[str, Any]]:
+    async def hybrid_search(
+        self, query_text: str, top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         """
         Perform hybrid search (text + vector)
         """
@@ -175,6 +177,8 @@ class OpenSearchService:
                         "metadata": source.get("metadata", {}),
                     }
                 )
+
+            logger.info(f"Hybrid search results for {query_text}: {formatted_results}")
 
             # Calculate total hits with fallback
             if "total" in response["hits"]:

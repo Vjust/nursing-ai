@@ -579,6 +579,64 @@ def test_ai_model() -> str:
     return response_body
 
 
+def get_doc_stats(client: OpenSearch, index_name: str) -> dict:
+    """
+    Get document statistics for the specified index.
+
+    Args:
+        client: OpenSearch client instance
+        index_name: Name of the OpenSearch index
+
+    Returns:
+        dict: Contains statistics about the documents in the index
+    """
+    try:
+        # Get index stats
+        stats = client.indices.stats(index=index_name)
+
+        # Get document count
+        count_response = client.count(index=index_name)
+        total_docs = count_response["count"]
+
+        # Get unique file_keys using aggregation
+        agg_body = {
+            "size": 0,
+            "aggs": {
+                "unique_files": {"cardinality": {"field": "file_key.keyword"}},
+                "categories": {"terms": {"field": "category.keyword", "size": 10}},
+                "file_types": {"terms": {"field": "file_key.keyword", "size": 20}},
+            },
+        }
+
+        agg_response = client.search(index=index_name, body=agg_body)
+
+        unique_files = agg_response["aggregations"]["unique_files"]["value"]
+        categories = agg_response["aggregations"]["categories"]["buckets"]
+        file_types = agg_response["aggregations"]["file_types"]["buckets"]
+
+        # Get index size
+        index_size = stats["indices"][index_name]["total"]["store"]["size_in_bytes"]
+
+        logger.info(f"Retrieved statistics for index: {index_name}")
+
+        return {
+            "total_chunks": total_docs,
+            "unique_documents": int(unique_files),
+            "index_size_bytes": index_size,
+            "categories": [
+                {"name": cat["key"], "count": cat["doc_count"]} for cat in categories
+            ],
+            "files": [
+                {"name": file["key"], "chunk_count": file["doc_count"]}
+                for file in file_types
+            ],
+        }
+
+    except Exception as e:
+        logger.error(f"Error getting document stats from index {index_name}: {str(e)}")
+        raise e
+
+
 def get_all_docs(client: OpenSearch, index_name: str) -> dict:
     """
     Retrieve up to 100 documents from the specified index
