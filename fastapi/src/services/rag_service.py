@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 # from math import log
 import os
@@ -10,14 +11,14 @@ from typing import Any, Dict, List, Optional
 
 import boto3
 from src.models.document import ChatMessage, ChatResponse, SearchResult
-from src.services.ai_models import get_gpt_model_id
+from src.services.ai_models import get_gpt_model_id, DEFAULT_GPT_MODEL_NAME
 from src.services.dynamodb_service import DynamoDBService
 
 logger = logging.getLogger(__name__)
 
 
 class RAGService:
-    def __init__(self, opensearch_service):
+    def __init__(self, opensearch_service, model_name: str = DEFAULT_GPT_MODEL_NAME):
         self.opensearch_service = opensearch_service
 
         # Bedrock client
@@ -28,7 +29,9 @@ class RAGService:
         # RAG configuration
         self.max_context_length = 4000
         self.temperature = 0.7
-        self.model_id = get_gpt_model_id()
+        self.model_name = model_name
+        self.model_id = get_gpt_model_id(model_name)
+        logger.info(f"Model ID in __init__ RAGService: {self.model_id}")
 
         # DynamoDB logger
         self.dynamodb_logger = DynamoDBService()
@@ -65,11 +68,18 @@ class RAGService:
             logger.info(f"from prepare Context: {context}")
             # conversation_history = self._prepare_conversation_history(chat_history)
 
-            response = await self._generate_llm_response(
-                question=question,
-                context=context,
-                conversation_history=[],
-            )
+            if self.model_name.__contains__("claude"):
+                response = await self._generate_llm_response_claude(
+                    question=question,
+                    context=context,
+                    conversation_history=[],
+                )
+            else:
+                response = await self._generate_llm_response(
+                    question=question,
+                    context=context,
+                    conversation_history=[],
+                )
 
             sources = [
                 SearchResult(
@@ -122,11 +132,80 @@ class RAGService:
         return history
 
     async def _generate_llm_response(
-        self, question: str, context: str, conversation_history: List[Dict[str, str]]
+        self,
+        question: str,
+        context: str,
+        conversation_history: List[Dict[str, str]],
     ) -> str:
         """Generate response using AWS Bedrock"""
         try:
             logger.info("In _generate_llm_response")
+            # Prepare prompt for Bedrock
+            prompt = (
+                "You are a helpful AI assistant that answers questions "
+                "based on the provided document context. "
+                "Use only the information from the context to answer questions. "
+                "If the context doesn't contain enough information, say so clearly. "
+                "Always cite the source documents when providing information.\n\n"
+                f"Context: \n{context}\n"
+            )
+            # # Add conversation history
+            # for msg in conversation_history:
+            #     prompt += f"{msg['role'].capitalize()}: {msg['content']}\n"
+            prompt += f"User: {question}\nAssistant: "
+
+            request_body = json.dumps(
+                {
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 1000,
+                    "temperature": 0.7,
+                    "top_p": 1,
+                }
+            )
+            logger.info(f"In _generate_llm_response request_body: {request_body}")
+
+            response = self.bedrock_client.invoke_model(
+                modelId=self.model_id,
+                contentType="application/json",
+                accept="application/json",
+                body=request_body,
+            )
+
+            logger.info(f"In _generate_llm_response response from llm: {response}")
+
+            # Parse the response
+            response_body = json.loads(response["body"].read())
+            logger.info(f"Response body: {response_body}")
+
+            # OpenAI models return response in 'choices' format
+            choices = response_body.get("choices", [])
+            if choices and len(choices) > 0:
+                message = choices[0].get("message", {})
+                answer = message.get("content", "").strip()
+
+                # Clean up reasoning tags if present (GPT-OSS sometimes includes these)
+                answer = re.sub(
+                    r"<reasoning>.*?</reasoning>", "", answer, flags=re.DOTALL
+                ).strip()
+            else:
+                answer = "No response received"
+
+            logger.info("GPT-OSS hello_world_ai executed successfully")
+            return answer
+
+        except Exception as e:
+            logger.error(f"Bedrock API error: {e}")
+            raise Exception(f"Failed to generate response from Bedrock: {e}")
+
+    async def _generate_llm_response_claude(
+        self,
+        question: str,
+        context: str,
+        conversation_history: List[Dict[str, str]],
+    ) -> str:
+        """Generate response using AWS Bedrock"""
+        try:
+            logger.info("In _generate_llm_response_claude")
             # Prepare prompt for Bedrock
             prompt = (
                 "You are a helpful AI assistant that answers questions "
