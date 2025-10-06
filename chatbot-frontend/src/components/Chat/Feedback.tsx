@@ -17,6 +17,11 @@ import {
   CitationLink
 } from './styles';
 
+const API_HOST =
+  window.location.hostname === 'localhost'
+    ? 'http://localhost:8000' // local backend
+    : window.location.origin; // develoment, production backend
+
 const Message: React.FC<MessageProps> = ({ message }) => {
   const isUser = message.sender === 'user';
   const [feedback, setFeedback] = useState<'like' | 'dislike' | null>(null);
@@ -25,7 +30,7 @@ const Message: React.FC<MessageProps> = ({ message }) => {
     setFeedback(prev => prev === type ? null : type);
     // Send feedback to FastAPI backend
     try {
-      await fetch('https://gmh.dev.atayocloud.com/api/feedback', {
+      await fetch(`${API_HOST}/api/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -6,6 +6,11 @@ import { theme } from './styles/theme';
 import { Message, RecentSearch, AppState } from './types';
 import { generateId, processMessage, getCitations } from './utils';
 
+const API_HOST =
+  window.location.hostname === 'localhost'
+    ? 'http://localhost:8000' // local backend
+    : window.location.origin; // develoment, production backend
+
 const App: React.FC = () => {
   // Initialize state from localStorage or use defaults
   const initialState: AppState = {
@@ -58,7 +63,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        const response = await fetch('https://gmh.dev.atayocloud.com/api/conversations/user1');
+        const response = await fetch(`${API_HOST}/api/conversations/user1`);
         const data = await response.json();
         if (data && Array.isArray(data.conversations)) {
           // Convert backend format to Message[]
@@ -136,7 +141,7 @@ const App: React.FC = () => {
     }));
 
     try {
-      const response = await fetch('https://gmh.dev.atayocloud.com/api/chat', {
+      const response = await fetch(`${API_HOST}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
