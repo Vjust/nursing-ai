@@ -214,6 +214,7 @@ const App: React.FC = () => {
         toggleSidebar={handleToggleSidebar}
         handleQuickLinkClick={handleQuickLinkClick}
         handleRecentSearchClick={handleRecentSearchClick}
+        loading={loading}
       />
     </ThemeProvider>
   );

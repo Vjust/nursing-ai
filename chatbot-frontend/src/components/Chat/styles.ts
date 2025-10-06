@@ -321,18 +321,21 @@ export const InputFooter = styled.div`
   color: #888;
 `;
 
-export const LoadingIndicator = styled.span`
-  .dot {
-    animation: blink 1s infinite;
-  }
-  .dot:nth-child(2) {
-    animation-delay: 0.2s;
-  }
-  .dot:nth-child(3) {
-    animation-delay: 0.4s;
-  }
-  @keyframes blink {
-    0%, 100% { opacity: 0.2; }
-    50% { opacity: 1; }
+export const SkeletonLoader = styled.div`
+  width: 80%;
+  height: 32px;
+  margin: 12px auto;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #eee 25%, #ddd 50%, #eee 75%);
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.2s infinite linear;
+
+  @keyframes skeleton-loading {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
   }
 `;

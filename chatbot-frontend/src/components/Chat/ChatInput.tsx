@@ -8,7 +8,7 @@ import {
   ChatInput as StyledChatInput,
   SendButton,
   InputFooter,
-  LoadingIndicator,
+  SkeletonLoader,
 } from './styles';
 
 interface Props extends ChatInputProps {
@@ -29,6 +29,11 @@ const ChatInput: React.FC<Props> = ({ onSendMessage, loading }) => {
   return (
     <ChatInputContainer>
       <form onSubmit={handleSubmit}>
+        {loading && (
+          <>
+            <SkeletonLoader />
+          </>
+        )}
         <InputWrapper>
           <StyledChatInput
             type="text"
@@ -41,13 +46,7 @@ const ChatInput: React.FC<Props> = ({ onSendMessage, loading }) => {
             <FontAwesomeIcon icon={faPaperPlane} />
           </SendButton>
         </InputWrapper>
-        {loading && (
-          <div style={{ marginTop: '8px', textAlign: 'center' }}>
-            <LoadingIndicator>
-              Searching<span className="dot">.</span><span className="dot">.</span><span className="dot">.</span>
-            </LoadingIndicator>
-          </div>
-        )}
+
       </form>
       <InputFooter>
         <p>All information is confidential and for healthcare professional use only.</p>

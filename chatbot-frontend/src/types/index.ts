@@ -35,6 +35,7 @@ export interface ChatProps {
   messages: Message[];
   sendMessage: (message: string) => void;
   clearChat: () => void;
+  loading: boolean;
 }
 
 export interface MessageProps {

@@ -1,0 +1,10 @@
+build/
+chatbot-frontend/docker/package.json
+chatbot-frontend/docker/package-lock.json
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+chatbot-frontend/build/
+chatbot-frontend/asset-manifest.json

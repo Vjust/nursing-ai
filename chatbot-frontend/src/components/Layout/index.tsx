@@ -24,6 +24,7 @@ interface LayoutProps {
   toggleSidebar: () => void;
   handleQuickLinkClick: (query: string) => void;
   handleRecentSearchClick: (search: string) => void;
+  loading: boolean;
 }
 
 const Layout: React.FC<LayoutProps> = ({
@@ -34,7 +35,8 @@ const Layout: React.FC<LayoutProps> = ({
   clearChat,
   toggleSidebar,
   handleQuickLinkClick,
-  handleRecentSearchClick
+  handleRecentSearchClick,
+  loading
 }) => {
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 992);
 
@@ -78,6 +80,7 @@ const Layout: React.FC<LayoutProps> = ({
           messages={messages}
           sendMessage={sendMessage}
           clearChat={clearChat}
+          loading={loading}
         />
       </MainContent>
     </AppWrapper>

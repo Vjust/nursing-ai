@@ -17,7 +17,7 @@ import {
   WelcomeSuggestions
 } from './styles';
 
-const Chat: React.FC<ChatProps> = ({ messages, sendMessage, clearChat }) => {
+const Chat: React.FC<ChatProps> = ({ messages, sendMessage, clearChat, loading }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Scroll to bottom when messages change
@@ -78,7 +78,7 @@ const Chat: React.FC<ChatProps> = ({ messages, sendMessage, clearChat }) => {
         <div ref={messagesEndRef} />
       </ChatMessages>
 
-      <ChatInput onSendMessage={sendMessage} />
+      <ChatInput onSendMessage={sendMessage} loading={loading} />
     </ChatContainer>
   );
 };
