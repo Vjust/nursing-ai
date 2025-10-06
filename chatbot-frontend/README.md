@@ -68,7 +68,7 @@ This project includes Docker configuration for easy deployment.
 docker-compose up -d
 ```
 
-The application will be available at http://localhost:8080.
+The application will be available at https://gmh.dev.atayocloud.com.
 
 ### Using Docker Directly
 
@@ -84,7 +84,7 @@ docker build -t chatbot-frontend .
 docker run -p 8080:80 -d chatbot-frontend
 ```
 
-The application will be available at http://localhost:8080.
+The application will be available at https://gmh.dev.atayocloud.com.
 
 ## AWS Deployment
 

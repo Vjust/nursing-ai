@@ -58,7 +58,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        const response = await fetch('http://localhost:8080/api/conversations/user1');
+        const response = await fetch('https://gmh.dev.atayocloud.com/api/conversations/user1');
         const data = await response.json();
         if (data && Array.isArray(data.conversations)) {
           // Convert backend format to Message[]
@@ -136,7 +136,7 @@ const App: React.FC = () => {
     }));
 
     try {
-      const response = await fetch('http://localhost:8080/api/chat', {
+      const response = await fetch('https://gmh.dev.atayocloud.com/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

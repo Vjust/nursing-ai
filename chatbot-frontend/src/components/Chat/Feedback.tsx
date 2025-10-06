@@ -25,7 +25,7 @@ const Message: React.FC<MessageProps> = ({ message }) => {
     setFeedback(prev => prev === type ? null : type);
     // Send feedback to FastAPI backend
     try {
-      await fetch('http://localhost:8080/api/feedback', {
+      await fetch('https://gmh.dev.atayocloud.com/api/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
