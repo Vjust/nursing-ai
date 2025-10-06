@@ -84,9 +84,9 @@ class RAGService:
 
             confidence = self._calculate_confidence(search_results)
 
-            # self.dynamodb_logger.insert_conversation(
-            #     question, sources, response, user_id=user_id
-            # )
+            self.dynamodb_logger.insert_conversation(
+                question, sources, response, user_id=user_id
+            )
             return ChatResponse(
                 answer=response,
                 sources=sources,
