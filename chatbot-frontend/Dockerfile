@@ -1,32 +1,42 @@
-# Build stage
-FROM node:18-alpine AS build
+# Multi-stage build for React/Next.js + Express
+FROM node:18-alpine AS base
 
+# Dependencies stage
+FROM base AS deps
 WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm ci --only=production
 
-# Copy package.json and package-lock.json
-COPY package*.json ./
-
-# Install dependencies (use --frozen-lockfile for yarn, npm ci for npm)
-RUN npm ci
-
-# Copy source files
+# Builder stage
+FROM base AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-
-# Build the app (assumes React, Next.js, or similar)
 RUN npm run build
 
-# Production stage
-FROM nginx:alpine
+# Runner stage
+FROM base AS runner
+WORKDIR /app
 
-# Remove default nginx static assets
-RUN rm -rf /usr/share/nginx/html/*
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
 
-# Copy built files from build stage
-COPY --from=build /app/build /usr/share/nginx/html
+# Create a non-root user to run the application
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 --ingroup nodejs nextjs
 
-# Optional: Copy custom nginx config
-# COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Copy build artifacts and server.js
+COPY --from=builder --chown=nextjs:nodejs /app/build ./.build
+COPY --from=builder --chown=nextjs:nodejs /app/package.json ./package.json
+COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=nextjs:nodejs /app/server.js ./server.js
+COPY --from=builder --chown=nextjs:nodejs /app/build ./build
 
-EXPOSE 80
+USER nextjs
 
-CMD ["nginx", "-g", "daemon off;"]
+EXPOSE 3000
+
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+CMD ["node", "server.js"]

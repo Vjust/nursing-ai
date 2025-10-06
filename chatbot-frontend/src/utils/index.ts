@@ -20,40 +20,40 @@ export const formatDate = (date: Date): string => {
  */
 export const mockCitations: { [key: string]: Citation[] } = {
   "patient care": [
-    { id: generateId(), title: "Grady Hospital Patient Care Manual", url: "#patient-care-manual" },
-    { id: generateId(), title: "ANA Standards of Practice", url: "#ana-standards" }
+    { document_id: generateId(), filename: "Grady Hospital Patient Care Manual", url: "#patient-care-manual" },
+    { document_id: generateId(), filename: "ANA Standards of Practice", url: "#ana-standards" }
   ],
   "medication": [
-    { id: generateId(), title: "Grady Medication Administration Policy", url: "#medication-policy" },
-    { id: generateId(), title: "Joint Commission Medication Safety", url: "#jc-med-safety" }
+    { document_id: generateId(), filename: "Grady Medication Administration Policy", url: "#medication-policy" },
+    { document_id: generateId(), filename: "Joint Commission Medication Safety", url: "#jc-med-safety" }
   ],
   "emergency": [
-    { id: generateId(), title: "Grady Emergency Response Protocol", url: "#emergency-protocol" },
-    { id: generateId(), title: "Hospital Emergency Preparedness Guide", url: "#emergency-guide" }
+    { document_id: generateId(), filename: "Grady Emergency Response Protocol", url: "#emergency-protocol" },
+    { document_id: generateId(), filename: "Hospital Emergency Preparedness Guide", url: "#emergency-guide" }
   ],
   "infection": [
-    { id: generateId(), title: "CDC Infection Control Guidelines", url: "#cdc-guidelines" },
-    { id: generateId(), title: "Grady Infection Prevention Manual", url: "#infection-manual" }
+    { document_id: generateId(), filename: "CDC Infection Control Guidelines", url: "#cdc-guidelines" },
+    { document_id: generateId(), filename: "Grady Infection Prevention Manual", url: "#infection-manual" }
   ],
   "documentation": [
-    { id: generateId(), title: "Grady Documentation Standards", url: "#documentation-standards" },
-    { id: generateId(), title: "Nursing Documentation Best Practices", url: "#documentation-practices" }
+    { document_id: generateId(), filename: "Grady Documentation Standards", url: "#documentation-standards" },
+    { document_id: generateId(), filename: "Nursing Documentation Best Practices", url: "#documentation-practices" }
   ],
   "vital signs": [
-    { id: generateId(), title: "Vital Signs Assessment Protocol", url: "#vital-signs-protocol" },
-    { id: generateId(), title: "ANA Measurement Standards", url: "#measurement-standards" }
+    { document_id: generateId(), filename: "Vital Signs Assessment Protocol", url: "#vital-signs-protocol" },
+    { document_id: generateId(), filename: "ANA Measurement Standards", url: "#measurement-standards" }
   ],
   "fall prevention": [
-    { id: generateId(), title: "Grady Fall Prevention Protocol", url: "#fall-prevention" },
-    { id: generateId(), title: "Patient Safety Guidelines", url: "#patient-safety" }
+    { document_id: generateId(), filename: "Grady Fall Prevention Protocol", url: "#fall-prevention" },
+    { document_id: generateId(), filename: "Patient Safety Guidelines", url: "#patient-safety" }
   ],
   "pain management": [
-    { id: generateId(), title: "Pain Assessment and Management", url: "#pain-management" },
-    { id: generateId(), title: "WHO Pain Management Ladder", url: "#who-pain-ladder" }
+    { document_id: generateId(), filename: "Pain Assessment and Management", url: "#pain-management" },
+    { document_id: generateId(), filename: "WHO Pain Management Ladder", url: "#who-pain-ladder" }
   ],
   "wound care": [
-    { id: generateId(), title: "Wound Care Best Practices", url: "#wound-care" },
-    { id: generateId(), title: "Wound Assessment Guidelines", url: "#wound-assessment" }
+    { document_id: generateId(), filename: "Wound Care Best Practices", url: "#wound-care" },
+    { document_id: generateId(), filename: "Wound Assessment Guidelines", url: "#wound-assessment" }
   ]
 };
 
@@ -89,7 +89,7 @@ export const getCitations = (message: string): Citation[] => {
   }
 
   // Return unique citations (no duplicates)
-  return Array.from(new Map(citations.map(item => [item.id, item])).values());
+  return Array.from(new Map(citations.map(item => [item.document_id, item])).values());
 };
 
 /**

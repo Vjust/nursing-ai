@@ -2,7 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCommentMedical, faTrashAlt, faRobot } from '@fortawesome/free-solid-svg-icons';
 import { ChatProps } from '../../types';
-import Message from './Message';
+import Message from './Feedback';
 import ChatInput from './ChatInput';
 import SuggestionButton from './SuggestionButton';
 import {

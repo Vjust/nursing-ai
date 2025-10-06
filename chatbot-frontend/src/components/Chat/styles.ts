@@ -320,3 +320,19 @@ export const InputFooter = styled.div`
   font-size: 0.8rem;
   color: #888;
 `;
+
+export const LoadingIndicator = styled.span`
+  .dot {
+    animation: blink 1s infinite;
+  }
+  .dot:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .dot:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 0.2; }
+    50% { opacity: 1; }
+  }
+`;

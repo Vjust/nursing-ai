@@ -7,15 +7,20 @@ import {
   InputWrapper,
   ChatInput as StyledChatInput,
   SendButton,
-  InputFooter
+  InputFooter,
+  LoadingIndicator,
 } from './styles';
 
-const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage }) => {
+interface Props extends ChatInputProps {
+  loading?: boolean;
+}
+
+const ChatInput: React.FC<Props> = ({ onSendMessage, loading }) => {
   const [message, setMessage] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (message.trim() === '') return;
+    if (message.trim() === '' || loading) return;
 
     onSendMessage(message);
     setMessage('');
@@ -30,11 +35,19 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage }) => {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Type your question about policies or procedures..."
+            disabled={loading}
           />
-          <SendButton type="submit" title="Send message">
+          <SendButton type="submit" title="Send message" disabled={loading}>
             <FontAwesomeIcon icon={faPaperPlane} />
           </SendButton>
         </InputWrapper>
+        {loading && (
+          <div style={{ marginTop: '8px', textAlign: 'center' }}>
+            <LoadingIndicator>
+              Searching<span className="dot">.</span><span className="dot">.</span><span className="dot">.</span>
+            </LoadingIndicator>
+          </div>
+        )}
       </form>
       <InputFooter>
         <p>All information is confidential and for healthcare professional use only.</p>

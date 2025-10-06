@@ -8,8 +8,8 @@ export interface Message {
 }
 
 export interface Citation {
-  id: string;
-  title: string;
+  document_id: string;
+  filename: string;
   url: string;
 }
 

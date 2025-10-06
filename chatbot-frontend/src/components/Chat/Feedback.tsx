@@ -25,7 +25,7 @@ const Message: React.FC<MessageProps> = ({ message }) => {
     setFeedback(prev => prev === type ? null : type);
     // Send feedback to FastAPI backend
     try {
-      await fetch('http://localhost:8000/feedback', {
+      await fetch('http://localhost:8080/api/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -57,12 +57,12 @@ const Message: React.FC<MessageProps> = ({ message }) => {
               <strong>Sources: </strong>
               {message.citations.map((citation, index) => (
                 <CitationLink
-                  key={citation.id}
+                  key={citation.document_id}
                   href={citation.url}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  [{index + 1}] {citation.title}
+                  [{index + 1}] {citation.filename}
                 </CitationLink>
               ))}
             </CitationLinks>

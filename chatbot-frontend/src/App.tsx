@@ -5,6 +5,7 @@ import { GlobalStyles } from './styles/GlobalStyles';
 import { theme } from './styles/theme';
 import { Message, RecentSearch, AppState } from './types';
 import { generateId, processMessage, getCitations } from './utils';
+import ChatInput from './components/Chat/ChatInput';
 
 const App: React.FC = () => {
   // Initialize state from localStorage or use defaults
@@ -52,6 +53,7 @@ const App: React.FC = () => {
 
 
   const [state, setState] = useState<AppState>(loadState);
+  const [loading, setLoading] = useState(false);
 
   // Fetch chat history from backend on initial load
   useEffect(() => {
@@ -91,6 +93,7 @@ const App: React.FC = () => {
 
   // Handle sending a message
   const handleSendMessage = async (text: string) => {
+    setLoading(true);
     // Create user message
     const userMessage: Message = {
       id: generateId(),
@@ -169,6 +172,8 @@ const App: React.FC = () => {
         ...prevState,
         messages: [...prevState.messages, errorMessage]
       }));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -211,6 +216,7 @@ const App: React.FC = () => {
         handleQuickLinkClick={handleQuickLinkClick}
         handleRecentSearchClick={handleRecentSearchClick}
       />
+      <ChatInput onSendMessage={handleSendMessage} loading={loading} />
     </ThemeProvider>
   );
 };
