@@ -21,9 +21,7 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
+          "ErrorEquals": ["States.ALL"],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -48,9 +46,7 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
+          "ErrorEquals": ["States.ALL"],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -77,6 +73,7 @@
       "Type": "Task",
       "Resource": "arn:aws:lambda:${AWS_Region}:${AWS_AccountId}:function:${DocumentExtractionFunction}",
       "Comment": "Extract text from various file types with semantic chunking",
+      "TimeoutSeconds": 900,
       "Next": "CheckExtractedFiles",
       "Retry": [
         {
@@ -92,9 +89,7 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
+          "ErrorEquals": ["States.ALL"],
           "Next": "LogError",
           "ResultPath": "$.error"
         }
@@ -148,9 +143,7 @@
       ],
       "Catch": [
         {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
+          "ErrorEquals": ["States.ALL"],
           "Next": "LogError",
           "ResultPath": "$.error"
         }

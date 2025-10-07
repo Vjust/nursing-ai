@@ -2,40 +2,41 @@
 Text Extraction Lambda Function
 Extracts text from various file types with semantic and syntactic chunking
 """
+
 from datetime import datetime
+from typing import Dict, Any
 import json
 import logging
-from typing import Dict, Any
-import boto3
 import uuid
-from aws_requests_auth.aws_auth import AWSRequestsAuth
 import urllib.parse
 import os
-import docx2txt
 import io
+import re
+
+import boto3
+from aws_requests_auth.aws_auth import AWSRequestsAuth
+import mammoth
 from docx import Document
+import docx2txt
 
 from opensearchpy import OpenSearch, RequestsHttpConnection
 
 # from lib import opensearch
-from utils import (
-    log_to_dynamodb,
-    create_response
-)
+from utils import log_to_dynamodb, create_response
 from pypdf import PdfReader
 from io import BytesIO
 from text_chunk_embedder import TextChunkerEmbedder
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-dynamodb = boto3.resource('dynamodb')
+dynamodb = boto3.resource("dynamodb")
 
 
-embedding_table_name = os.environ['EMBEDDING_TABLE_NAME']
-ingestion_log_table_name = os.environ['INGESTION_LOG_TABLE_NAME']
-opensearch_endpoint = os.environ['OPENSEARCH_DOMAIN_ENDPOINT']
-aws_region = os.environ['AWS_REGION']
-opensearch_index_name = os.environ['OPENSEARCH_INDEX_NAME']
+embedding_table_name = os.environ["EMBEDDING_TABLE_NAME"]
+ingestion_log_table_name = os.environ["INGESTION_LOG_TABLE_NAME"]
+opensearch_endpoint = os.environ["OPENSEARCH_DOMAIN_ENDPOINT"]
+aws_region = os.environ["AWS_REGION"]
+opensearch_index_name = os.environ["OPENSEARCH_INDEX_NAME"]
 
 embeddings_table = dynamodb.Table(embedding_table_name)
 
@@ -58,16 +59,16 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
     try:
         # If event comes from duplicate_check with json.dumps
-        body = event.get('body')
+        body = event.get("body")
         # First parse: decode the outer string
         if isinstance(body, str):
             body = json.loads(body)
             # Second parse: decode the inner string if still a string
             if isinstance(body, str):
                 body = json.loads(body)
-        unique_files = body.get('unique_files', [])
+        unique_files = body.get("unique_files", [])
 
-        logger.info(f"Starting PDF text extraction for {len(unique_files)} files")
+        logger.info(f"Starting Document text extraction for {len(unique_files)} files")
 
         processed_files = []
 
@@ -80,129 +81,152 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         opensearch_client = get_opensearch_client(OPENSEARCH_ENDPOINT, REGION)
 
         for file_data in unique_files:
-            file_key = file_data['key']
-            file_content = extract_content_from_s3(file_data['key'])
-            checksum = file_data['checksum']
+            file_key = file_data["key"]
+            file_content = extract_content_from_s3(file_data["key"])
+            checksum = file_data["checksum"]
 
             try:
-                # Extract text from PDF
+                # Determine file type from extension
+                file_type = file_key.split(".")[-1].lower()
+
+                # Extract text from file
                 extracted_text = extract_text_from_file(
-                                file_content,
-                                file_data['content_type'].split('/')[-1], file_key)
+                    file_content, file_type, file_key
+                )
+
+                logger.info(
+                    f"finished extract_text_from_file {file_key} length {len(extracted_text)}"
+                )
 
                 if not extracted_text.strip():
-                    logger.warning(f"No text extracted from {file_key} -\
-                                    likely image-based PDF")
+                    logger.warning(
+                        f"No text extracted from {file_key} -\
+                                    likely image-based PDF"
+                    )
                     log_to_dynamodb(
                         ingestion_log_table_name,
-                        'doc_extraction',
-                        'no_text',
+                        "doc_extraction",
+                        "no_text",
                         file_key,
                         checksum,
                         {
-                            'file_size': file_data.get('size', 0),
-                            'reason': 'image_based_pdf_no_ocr',
-                            'suggestion': 'Install tesseract-ocr for OCR support'
-                        }
+                            "file_size": file_data.get("size", 0),
+                            "reason": "image_based_pdf_no_ocr",
+                            "suggestion": "Install tesseract-ocr for OCR support",
+                        },
                     )
                     continue
 
-
                 result_chunk_embeddings = processor.process_text(extracted_text)
 
+                logger.info(
+                    f"finished Extracted embeddings from {file_key} length {len(result_chunk_embeddings)}"
+                )
+
                 processed_file = {
-                    'key': file_key,
-                    'checksum': checksum,
-                    'chunks': result_chunk_embeddings,
-                    'metadata': {
-                        'file_size': file_data.get('size', 0),
-                        'content_type': file_data.get('content_type', ''),
-                        'text_length': len(extracted_text),
-                        'chunk_count': len(result_chunk_embeddings)
-                    }
+                    "key": file_key,
+                    "checksum": checksum,
+                    "chunks": result_chunk_embeddings,
+                    "metadata": {
+                        "file_size": file_data.get("size", 0),
+                        "content_type": file_data.get("content_type", ""),
+                        "text_length": len(extracted_text),
+                        "chunk_count": len(result_chunk_embeddings),
+                    },
                 }
 
                 processed_files.append(processed_file)
 
                 # Embed each chunk to DynamoDB
+
                 for chunk in result_chunk_embeddings:
-                    chunk['file_key'] = file_key
-                    chunk['file_path'] = ""
+                    chunk["file_key"] = file_key
+                    chunk["file_path"] = ""
                     # chunk['document_id'] = str(uuid.uuid4())
-                    chunk['timestamp'] = datetime.now().isoformat()
-                    chunk['embedding_id'] = str(uuid.uuid4())
+                    chunk["timestamp"] = datetime.now().isoformat()
+                    chunk["embedding_id"] = str(uuid.uuid4())
                     response = insert_into_opensearch(
-                                        opensearch_client,
-                                        opensearch_index_name, chunk)
-                    if response.get('status') != 200:
-                        logger.error(f"Failed to index chunk {chunk['chunk_id']} \
-                                     into OpenSearch")
+                        opensearch_client, opensearch_index_name, chunk
+                    )
+                    if response.get("status") != 200:
+                        logger.error(
+                            f"Failed to index chunk {chunk['chunk_id']} \
+                                     into OpenSearch"
+                        )
                         raise ValueError("Failed to index document into OpenSearch")
                     else:
-                        chunk['_id'] = response.get('_id')
+                        chunk["_id"] = response.get("_id")
                         embed_to_dynamodb(chunk)
 
-                logger.info(f"Stored {len(result_chunk_embeddings)} \
-                            chunks for {file_key} to DynamoDB")
+                logger.info(
+                    f"Stored {len(result_chunk_embeddings)} \
+                            chunks for {file_key} to DynamoDB"
+                )
                 # Log successful extraction
                 log_to_dynamodb(
                     ingestion_log_table_name,
-                    'doc_extraction',
-                    'success',
+                    "doc_extraction",
+                    "success",
                     file_key,
                     checksum,
                     {
-                        'text_length': len(extracted_text),
-                        'chunk_count': len(result_chunk_embeddings),
-                        'file_size': file_data.get('size', 0)
-                    }
+                        "text_length": len(extracted_text),
+                        "chunk_count": len(result_chunk_embeddings),
+                        "file_size": file_data.get("size", 0),
+                    },
                 )
 
-                logger.info(f"Successfully processed {file_key}: \
-                            {len(result_chunk_embeddings)} chunks")
+                logger.info(
+                    f"Successfully processed {file_key}: \
+                            {len(result_chunk_embeddings)} chunks"
+                )
             except Exception as e:
                 logger.error(f"Failed to extract text from {file_key}: {str(e)}")
                 log_to_dynamodb(
                     ingestion_log_table_name,
-                    'doc_extraction',
-                    'error',
+                    "doc_extraction",
+                    "error",
                     file_key,
                     checksum,
-                    {'file_size': file_data.get('size', 0)},
-                    str(e)
+                    {"file_size": file_data.get("size", 0)},
+                    str(e),
                 )
 
-        logger.info(f"Document extraction completed: \
-                    {len(processed_files)} files processed")
+        logger.info(
+            f"Document extraction completed: \
+                    {len(processed_files)} files processed"
+        )
 
-        return create_response(200, {
-            'status': 'success',
-            'message': f'Processed {len(processed_files)} files',
-            'processed_files': processed_files
-        })
+        return create_response(
+            200,
+            {
+                "status": "success",
+                "message": f"Processed {len(processed_files)} files",
+                "processed_files": processed_files,
+            },
+        )
 
     except Exception as e:
         logger.error(f"Error in PDF extraction handler: {str(e)}")
-        return create_response(500, {
-            'status': 'error',
-            'message': str(e)
-        })
+        return create_response(500, {"status": "error", "message": str(e)})
+
 
 def extract_content_from_s3(file_key: str) -> bytes:
     """
     Fetch file content from S3 using the file key.
     Assumes environment variables S3_BUCKET_NAME is set.
     """
-    bucket_name = os.environ['S3_BUCKET_NAME']
-    s3_client = boto3.client('s3')
+    bucket_name = os.environ["S3_BUCKET_NAME"]
+    s3_client = boto3.client("s3")
 
     try:
         response = s3_client.get_object(Bucket=bucket_name, Key=file_key)
-        file_content = response['Body'].read()
+        file_content = response["Body"].read()
         return file_content
     except Exception as e:
         logger.error(f"Error fetching {file_key} from S3: {str(e)}")
         raise
+
 
 def extract_text_from_pdf(file_content: bytes) -> str:
     """Extract text from PDF file content with OCR fallback"""
@@ -242,63 +266,54 @@ def extract_text_from_doc(file_content: bytes) -> str:
         logger.error(f"Error extracting text from DOC: {str(e)}")
         return ""
 
+
 def extract_text_from_docx(file_content: bytes) -> str:
     """Extract text from DOCX file content"""
     try:
         # Create a BytesIO object from the file content
-        docx_file = io.BytesIO(file_content)
-
-        # Load the document
-        doc = Document(docx_file)
-
-        # Extract text from all paragraphs
-        text_content = []
-        for paragraph in doc.paragraphs:
-            if paragraph.text.strip():
-                text_content.append(paragraph.text)
-
-        # Extract text from tables
-        for table in doc.tables:
-            for row in table.rows:
-                row_text = []
-                for cell in row.cells:
-                    if cell.text.strip():
-                        row_text.append(cell.text.strip())
-                if row_text:
-                    text_content.append(" | ".join(row_text))
-
-        return "\n\n".join(text_content)
+        logger.info("extracting text from docx: extract_")
+        docx_bytes = io.BytesIO(file_content)
+        result = mammoth.extract_raw_text(docx_bytes)
+        text = result.value
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        text = re.sub(r" {2,}", " ", text)
+        text = text.strip()
+        return text
 
     except ImportError:
-        logger.warning("python-docx not installed. \
-                       Install with: pip install python-docx")
+        logger.warning(
+            "python-docx not installed. \
+                       Install with: pip install python-docx"
+        )
         return ""
     except Exception as e:
         logger.error(f"Error extracting text from DOCX: {str(e)}")
         return ""
 
+
 def extract_text_from_plain_text(file_content: bytes) -> str:
     """Extract text from plain text files"""
     try:
-        return file_content.decode('utf-8')
+        return file_content.decode("utf-8")
     except UnicodeDecodeError:
         try:
-            return file_content.decode('latin-1')
+            return file_content.decode("latin-1")
         except UnicodeDecodeError:
             logger.warning("Could not decode file content as text")
             return ""
 
+
 def extract_text_from_structured_text(file_content: bytes, file_type: str) -> str:
     """Extract text from structured text files (JSON, XML, HTML)"""
     try:
-        text = file_content.decode('utf-8')
+        text = file_content.decode("utf-8")
 
-        if file_type == 'json':
+        if file_type == "json":
             # Validate JSON format
             json.loads(text)
-        elif file_type in ['xml', 'html', 'htm']:
+        elif file_type in ["xml", "html", "htm"]:
             # Basic validation - check for opening tags
-            if '<' not in text:
+            if "<" not in text:
                 logger.warning(f"File does not appear to be valid {file_type}")
                 return ""
 
@@ -307,12 +322,13 @@ def extract_text_from_structured_text(file_content: bytes, file_type: str) -> st
         logger.error(f"Error extracting text from {file_type}: {str(e)}")
         return ""
 
+
 def extract_text_from_csv(file_content: bytes) -> str:
     """Extract text from CSV files"""
     try:
-        text = file_content.decode('utf-8')
+        text = file_content.decode("utf-8")
         # Basic CSV validation - check for common delimiters
-        if ',' not in text and '\t' not in text:
+        if "," not in text and "\t" not in text:
             logger.warning("File does not appear to be valid CSV")
             return ""
         return text
@@ -320,54 +336,81 @@ def extract_text_from_csv(file_content: bytes) -> str:
         logger.error(f"Error extracting text from CSV: {str(e)}")
         return ""
 
+
 def extract_text_from_file(file_content: bytes, file_type: str, file_key: str) -> str:
     """Extract text from various file types"""
     try:
-        if file_type == 'pdf':
+        if file_type == "pdf":
+            logger.info(f"in extract_text_from_file text from PDF: {file_key}")
             return extract_text_from_pdf(file_content)
-        elif file_type == 'docx':
+        elif file_type == "docx":
+            logger.info(f"in extract_text_from_file text from DOCX: {file_key}")
             return extract_text_from_docx(file_content)
-        elif file_type == 'doc':
+        elif file_type == "doc":
+            logger.info(f"in extract_text_from_file from DOC: {file_key}")
             return extract_text_from_doc(file_content)
-        elif file_type in ['txt', 'md', 'log', 'py', 'js', 'java', 'cpp',
-                           'c', 'h', 'sql', 'yaml', 'yml', 'ini', 'cfg', 'conf']:
+        elif file_type in [
+            "txt",
+            "md",
+            "log",
+            "py",
+            "js",
+            "java",
+            "cpp",
+            "c",
+            "h",
+            "sql",
+            "yaml",
+            "yml",
+            "ini",
+            "cfg",
+            "conf",
+        ]:
+            logger.info(f"in extract_text_from_file text from plain text: {file_key}")
             return extract_text_from_plain_text(file_content)
-        elif file_type in ['json', 'xml', 'html', 'htm']:
+        elif file_type in ["json", "xml", "html", "htm"]:
+            logger.info(
+                f"in extract_text_from_file text from structured text: {file_key}"
+            )
             return extract_text_from_structured_text(file_content, file_type)
-        elif file_type == 'csv':
+        elif file_type == "csv":
+            logger.info(f"in extract_text_from_file text from CSV: {file_key}")
             return extract_text_from_csv(file_content)
         else:
             # Try to extract as plain text
+            logger.info(f"in extract_text_from_file text from plain text: {file_key}")
             return extract_text_from_plain_text(file_content)
 
     except Exception as e:
         logger.error(f"Error extracting text from {file_key}: {str(e)}")
         return ""
 
+
 # a temporary store
 def embed_to_dynamodb(chunk: Dict[str, Any]) -> None:
     """Store text chunk embeddings to DynamoDB table"""
     try:
         item = {
-            'embedding_id': chunk['embedding_id'],
+            "embedding_id": chunk["embedding_id"],
             # 'doc_id': chunk['document_id'],
-            'file_path': chunk['file_path'],
-            'chunk_id': chunk['chunk_id'],
-            'file_key': chunk['file_key'],
-            'text_chunk': chunk['text'],
-            'embedding': json.dumps(chunk['embedding']),
-            'timestamp': chunk['timestamp']
+            "file_path": chunk["file_path"],
+            "chunk_id": chunk["chunk_id"],
+            "file_key": chunk["file_key"],
+            "text_chunk": chunk["text"],
+            "embedding": json.dumps(chunk["embedding"]),
+            "timestamp": chunk["timestamp"],
         }
         embeddings_table.put_item(Item=item)
 
     except Exception as e:
         logger.error(f"Failed to store embedding to DynamoDB: {str(e)}")
 
-def insert_into_opensearch(opensearch_client, opensearch_index_name,
-                           chunk: Dict[str, Any]) -> Dict[str, Any]:
+
+def insert_into_opensearch(
+    opensearch_client, opensearch_index_name, chunk: Dict[str, Any]
+) -> Dict[str, Any]:
     """Insert text chunk embeddings into OpenSearch index"""
     try:
-
         meta_data = {
             "title": "",
             "document_name": "",
@@ -380,28 +423,31 @@ def insert_into_opensearch(opensearch_client, opensearch_index_name,
             "approval_expires": "",
             "approved_by": "",
             "revision_history": "",
-            "category": "", # guidelines
-            "department": ""  # PatientCare
+            "category": "",  # guidelines
+            "department": "",  # PatientCare
         }
         document = {
             # 'doc_id': chunk['document_id'],
-            'file_path': chunk['file_path'],
-            'file_key': chunk['file_key'],
-            'chunk_id': chunk['chunk_id'],
-            'content': chunk['text'],
-            'category': chunk.get('category', 'unknown'),
-            'embedding': chunk['embedding'],
-            'embedding_id': chunk['embedding_id'],
-            'metadata': meta_data,
-            'timestamp': chunk['timestamp']
+            "file_path": chunk["file_path"],
+            "file_key": chunk["file_key"],
+            "chunk_id": chunk["chunk_id"],
+            "content": chunk["text"],
+            "category": chunk.get("category", "unknown"),
+            "embedding": chunk["embedding"],
+            "embedding_id": chunk["embedding_id"],
+            "metadata": meta_data,
+            "timestamp": chunk["timestamp"],
         }
         logger.info(f"Indexed chunk {chunk['chunk_id']} into OpenSearch")
         # Index the document with vector
-        response = index_document_with_vector(opensearch_client, opensearch_index_name, document)
+        response = index_document_with_vector(
+            opensearch_client, opensearch_index_name, document
+        )
         return response
 
     except Exception as e:
         logger.error(f"Failed to insert embedding into OpenSearch: {str(e)}")
+
 
 def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
     """
@@ -426,18 +472,18 @@ def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
             aws_token=frozen_creds.token,
             aws_host=host,
             aws_region=region,
-            aws_service='es'
+            aws_service="es",
         )
 
         client = OpenSearch(
-            hosts=[{'host': host, 'port': 443}],
+            hosts=[{"host": host, "port": 443}],
             http_auth=awsauth,
             use_ssl=True,
             verify_certs=True,
             connection_class=RequestsHttpConnection,
             timeout=30,
             max_retries=3,
-            retry_on_timeout=True
+            retry_on_timeout=True,
         )
 
         # Test the connection
@@ -451,7 +497,9 @@ def get_opensearch_client(endpoint: str, region: str) -> OpenSearch:
         raise e
 
 
-def index_document_with_vector(client: OpenSearch, index_name: str, document: dict) -> dict:
+def index_document_with_vector(
+    client: OpenSearch, index_name: str, document: dict
+) -> dict:
     """
     Index a document with vector embedding
     """
@@ -459,17 +507,14 @@ def index_document_with_vector(client: OpenSearch, index_name: str, document: di
         response = client.index(
             index=index_name,
             body=document,
-            id=document.get('id'),  # Use document ID if provided
-            refresh=True  # Make document immediately searchable
+            id=document.get("id"),  # Use document ID if provided
+            refresh=True,  # Make document immediately searchable
         )
 
-        new_id = response.get('_id')
+        new_id = response.get("_id")
         logger.info(f"Opensearch insert---> indexed successfully: New Id = {new_id}")
         if new_id:
-            return {
-                '_id': new_id,
-                'status': 200
-            }
+            return {"_id": new_id, "status": 200}
         else:
             raise ValueError("Failed to retrieve document ID from OpenSearch response")
     except Exception as e:

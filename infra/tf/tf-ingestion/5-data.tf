@@ -121,7 +121,7 @@ data "archive_file" "opensearch_manager" {
 resource "aws_lambda_layer_version" "document_extraction_layer" {
   filename    = "${path.module}/lambdas/document_extraction_layer.zip" # Path to your layer zip file
   layer_name  = "document-extraction-layer"
-  description = "Dependencies for document extraction Lambda 3.5"
+  description = "Dependencies for document extraction Lambda 3.6"
 }
 
 resource "aws_lambda_layer_version" "utils_lib_layer" {

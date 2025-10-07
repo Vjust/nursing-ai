@@ -49,6 +49,7 @@ def log_to_dynamodb(
             "timestamp": datetime.utcnow().isoformat(),
             "event_type": event_type,
             "status": status,
+            "file_name": file_key,
             "file_key": file_key,
             "checksum": checksum,
             "metadata": metadata,
