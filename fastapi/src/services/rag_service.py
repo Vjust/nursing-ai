@@ -32,6 +32,7 @@ class RAGService:
         self.model_name = model_name
         self.model_id = get_gpt_model_id(model_name)
         logger.info(f"Model ID in __init__ RAGService: {self.model_id}")
+        logger.info(f"Model Name in __init__ RAGService: {self.model_name}")
 
         # DynamoDB logger
         self.dynamodb_logger = DynamoDBService()
@@ -68,7 +69,7 @@ class RAGService:
             logger.info(f"from prepare Context: {context}")
             # conversation_history = self._prepare_conversation_history(chat_history)
 
-            if self.model_name.__contains__("claude"):
+            if "claude" in self.model_name:
                 response = await self._generate_llm_response_claude(
                     question=question,
                     context=context,
@@ -139,8 +140,9 @@ class RAGService:
     ) -> str:
         """Generate response using AWS Bedrock"""
         try:
-            logger.info("In _generate_llm_response")
-            # Prepare prompt for Bedrock
+            logger.info(
+                f"In _generate_llm_response {self.model_id}: {self.model_name}"
+            )  # Prepare prompt for Bedrock
             prompt = (
                 "You are a helpful AI assistant that answers questions "
                 "based on the provided document context. "
@@ -205,15 +207,22 @@ class RAGService:
     ) -> str:
         """Generate response using AWS Bedrock"""
         try:
-            logger.info("In _generate_llm_response_claude")
+            logger.info(
+                f"In _generate_llm_response_claude {self.model_id}: {self.model_name}"
+            )
             # Prepare prompt for Bedrock
             prompt = (
-                "You are a helpful AI assistant that answers questions "
-                "based on the provided document context. "
-                "Use only the information from the context to answer questions. "
-                "If the context doesn't contain enough information, say so clearly. "
-                "Always cite the source documents when providing information.\n\n"
-                f"Context: \n{context}\n"
+                "You are an expert nursing policy analyst. Based on the provided "
+                "policy documents, create a comprehensive, well-structured response "
+                "that includes:\n\n"
+                "**Format Requirements:**\n"
+                "- Use clear headings and subheadings\n"
+                "- Present information in logical sections\n"
+                "- Use bullet points for lists and procedures\n"
+                "- Conclude with a brief clinical summary\n\n"
+                "Write in a professional tone suitable for"
+                " healthcare professionals.\n\n"
+                f"Policy Context: \n{context}\n"
             )
             # # Add conversation history
             # for msg in conversation_history:

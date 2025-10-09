@@ -26,7 +26,7 @@ GPT_MODEL_OPTIONS = {
     # "gpt-4-turbo": "openai.gpt-4-turbo-0613",
     # "gpt-3-5-turbo": "openai.gpt-3-5-turbo-0301",
     # "claude-sonnet-4": "anthropic.claude-sonnet-4-20250514-v1:0",
-    "claude-sonnet-3.5": "anthropic.claude-sonnet-3-5-20240620-v1:0",
+    "claude-sonnet-3.5": "anthropic.claude-3-5-sonnet-20240620-v1:0",
 }
 
 # Alternative model options (for easy switching)
@@ -123,6 +123,9 @@ class CheckRAGService:
 
         func_model_id = get_gpt_model_id("claude-sonnet-3.5")
         logger.info(f"Using  model is {model_id} is {func_model_id}")
+
+        if func_model_id != model_id:
+            logger.error(f"Model ID mismatch: {func_model_id} != {model_id}")
 
         # Invoke the model
         response = bedrock_runtime.invoke_model(modelId=model_id, body=request_body)
