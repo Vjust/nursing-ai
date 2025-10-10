@@ -6,26 +6,27 @@ import json
 import logging
 from typing import Any
 import boto3
+import re
 
 logger = logging.getLogger(__name__)
 
 # Model Constants
-GPT_MODEL = "anthropic.claude-3-sonnet-20240229-v1:0"
 TEXT_EMBEDDINGS_MODEL = "amazon.titan-embed-text-v1"
 # embedding at ingestion should match search modelr
 # TEXT_EMBEDDINGS_MODEL = "text-embedding-ada-002"
 SENTENCE_TRANSFORMER_MODEL = "all-MiniLM-L6-v2"
+DEFAULT_GPT_MODEL_NAME = "gpt-oss"
 
 # Alternative model options (for easy switching)
 # listed for reference
 GPT_MODEL_OPTIONS = {
-    "claude-3-sonnet": "anthropic.claude-3-sonnet-20240229-v1:0",
+    # "claude-3-sonnet": "anthropic.claude-3-sonnet-20240229-v1:0",
     "nova-micro": "amazon.nova-micro-v1:0",
     "gpt-oss": "openai.gpt-oss-120b-1:0",
-    "gpt-4-turbo": "openai.gpt-4-turbo-0613",
-    "gpt-3-5-turbo": "openai.gpt-3-5-turbo-0301",
-    "claude-sonnet-4": "anthropic.claude-sonnet-4-20250514-v1:0",
-    "claude-sonnet-3.5": "anthropic.claude-sonnet-3-5-20240620-v1:0",
+    # "gpt-4-turbo": "openai.gpt-4-turbo-0613",
+    # "gpt-3-5-turbo": "openai.gpt-3-5-turbo-0301",
+    # "claude-sonnet-4": "anthropic.claude-sonnet-4-20250514-v1:0",
+    "claude-sonnet-3.5": "anthropic.claude-3-5-sonnet-20240620-v1:0",
 }
 
 # Alternative model options (for easy switching)
@@ -47,8 +48,11 @@ SENTENCE_TRANSFORMER_OPTIONS = {
 }
 
 
-def get_gpt_model_id() -> str:
-    return GPT_MODEL
+def get_gpt_model_id(model_name: str = DEFAULT_GPT_MODEL_NAME) -> str:
+    try:
+        return GPT_MODEL_OPTIONS.get(model_name, DEFAULT_GPT_MODEL_NAME)
+    except KeyError:
+        return DEFAULT_GPT_MODEL_NAME
 
 
 def get_text_embeddings_model_id() -> str:
@@ -69,30 +73,6 @@ def get_available_embeddings_models() -> dict:
 
 def get_available_sentence_transformer_models() -> dict:
     return SENTENCE_TRANSFORMER_OPTIONS.copy()
-
-
-def set_gpt_model(model_key: str) -> bool:
-    if model_key in GPT_MODEL_OPTIONS:
-        global GPT_MODEL
-        GPT_MODEL = GPT_MODEL_OPTIONS[model_key]
-        return True
-    return False
-
-
-def set_text_embeddings_model(model_key: str) -> bool:
-    if model_key in TEXT_EMBEDDINGS_OPTIONS:
-        global TEXT_EMBEDDINGS_MODEL
-        TEXT_EMBEDDINGS_MODEL = TEXT_EMBEDDINGS_OPTIONS[model_key]
-        return True
-    return False
-
-
-def set_sentence_transformer_model(model_key: str) -> bool:
-    if model_key in SENTENCE_TRANSFORMER_OPTIONS:
-        global SENTENCE_TRANSFORMER_MODEL
-        SENTENCE_TRANSFORMER_MODEL = SENTENCE_TRANSFORMER_OPTIONS[model_key]
-        return True
-    return False
 
 
 def get_model_config() -> dict[str, Any]:
@@ -140,6 +120,12 @@ class CheckRAGService:
                 "messages": [{"role": "user", "content": "What is AI?"}],
             }
         )
+
+        func_model_id = get_gpt_model_id("claude-sonnet-3.5")
+        logger.info(f"Using  model is {model_id} is {func_model_id}")
+
+        if func_model_id != model_id:
+            logger.error(f"Model ID mismatch: {func_model_id} != {model_id}")
 
         # Invoke the model
         response = bedrock_runtime.invoke_model(modelId=model_id, body=request_body)
@@ -205,36 +191,34 @@ class CheckRAGService:
             logger.error(f"Error in hello_world_ai method: {e}")
             raise Exception(f"Failed to execute hello_world_ai: {e}")
 
-    # did not work
     async def check_gpt_oss(self) -> str:
-        """using Amazon GPT-OSS (Open Source)"""
+        """using OpenAI GPT-OSS models via Amazon Bedrock"""
         try:
             # Initialize the Bedrock client
             bedrock_runtime = boto3.client(
                 service_name="bedrock-runtime",
-                region_name="us-west-1",  # Change to your region
+                region_name="us-east-1",  # OpenAI models are available in us-east-1
             )
 
             # Prepare the request
             model_id = "openai.gpt-oss-120b-1:0"
-            question = "What is AI"
+            question = "What is AI? Please provide a clear and concise explanation."
 
-            # Format the request body with the required prompt format
-            # prompt = f"System:\n\nHuman: {question}\n\nAssistant:"
-            prompt = f"\n\nHuman: {question}\n\nAssistant: "
+            func_model_id = get_gpt_model_id("gpt-oss")
+            logger.info(f"Using GPT-OSS model-{model_id} gpt-oss-{func_model_id}")
+            logger.info(f"Question-{question}")
 
-            # logger.info(f"Prompt: {prompt}")
-            logger.error(f"model_id: {model_id} question: {question}")
-            logger.error(f"Prompt: {prompt} model_id: {model_id} question: {question}")
-
+            # OpenAI models use the Chat Completions API format
             request_body = json.dumps(
                 {
-                    "prompt": prompt,
-                    "max_tokens_to_sample": 1000,
+                    "messages": [{"role": "user", "content": question}],
+                    "max_tokens": 1000,
                     "temperature": 0.7,
                     "top_p": 1,
                 }
             )
+
+            logger.info(f"Request body: {request_body}")
 
             # Invoke the model
             response = bedrock_runtime.invoke_model(
@@ -244,14 +228,31 @@ class CheckRAGService:
                 body=request_body,
             )
 
+            logger.info(f"Response from Bedrock: {response}")
+
             # Parse the response
             response_body = json.loads(response["body"].read())
-            answer = response_body["completion"]
+            logger.info(f"Response body: {response_body}")
+
+            # OpenAI models return response in 'choices' format
+            choices = response_body.get("choices", [])
+            if choices and len(choices) > 0:
+                message = choices[0].get("message", {})
+                answer = message.get("content", "").strip()
+
+                # Clean up reasoning tags if present (GPT-OSS sometimes includes these)
+                answer = re.sub(
+                    r"<reasoning>.*?</reasoning>", "", answer, flags=re.DOTALL
+                ).strip()
+            else:
+                answer = "No response received"
+
+            logger.info("GPT-OSS hello_world_ai executed successfully")
             return answer
 
         except Exception as e:
-            logger.error(f"Error in hello_world_ai method: {e}")
-            raise Exception(f"Failed to execute hello_world_ai: {e}")
+            logger.error(f"Error in check_gpt_oss method: {e}")
+            raise Exception(f"Failed to execute check_gpt_oss: {e}")
 
 
 # this endpoint is disabled for now (needs IAM role with appropriate

@@ -4,3 +4,4 @@ python-docx
 tiktoken
 regex
 requests
+mammoth

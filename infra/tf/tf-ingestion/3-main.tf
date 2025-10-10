@@ -16,29 +16,6 @@ resource "aws_s3_bucket_public_access_block" "pdf_in" {
   restrict_public_buckets = true
 }
 
-# not needed for now.
-# resource "aws_s3_bucket_policy" "pdf_in_policy" {
-#   bucket = aws_s3_bucket.pdf_in.id
-#   policy = jsonencode({
-#     Version = "2012-10-17",
-#     Statement = [
-#       {
-#         Effect = "Allow",
-#         Principal = {"AWS": "arn:aws:iam::062025572888:root"},
-#         Action = [
-#           "s3:ListBucket",      # List objects in bucket
-#           "s3:GetObject",      # View/download objects
-#           "s3:PutObject",      # Upload objects
-#           "s3:DeleteObject"    # Delete objects
-#         ],
-#         Resource = [
-#           aws_s3_bucket.pdf_in.arn,
-#           "${aws_s3_bucket.pdf_in.arn}/*"
-#         ]
-#       }
-#     ]
-#   })
-# }
 
 # Default encryption
 resource "aws_s3_bucket_server_side_encryption_configuration" "pdf_in" {
@@ -208,7 +185,10 @@ resource "aws_cloudwatch_event_rule" "s3_object_created_pdf" {
     detail = {
       bucket = { name = [aws_s3_bucket.pdf_in.bucket] },
       object = {
-        key = [{ suffix = ".pdf" }]
+        key = [
+          { suffix = ".pdf" },
+          { suffix = ".docx" }
+        ]
       }
     }
   })
@@ -476,14 +456,14 @@ resource "aws_lambda_function" "opensearch_manager" {
   role             = aws_iam_role.lambda_exec.arn
   handler          = "opensearch_manager.lambda_handler"
   runtime          = "python3.12"
-  timeout          = 60
+  timeout          = 900
   source_code_hash = data.archive_file.opensearch_manager.output_base64sha256
 
   environment {
     variables = {
-      LOG_LEVEL = "INFO"
+      LOG_LEVEL                  = "INFO"
       OPENSEARCH_DOMAIN_ENDPOINT = var.opensearch_domain_endpoint
-      OPENSEARCH_INDEX_NAME = var.opensearch_index_name
+      OPENSEARCH_INDEX_NAME      = var.opensearch_index_name
     }
   }
 
@@ -503,7 +483,8 @@ resource "aws_lambda_function" "document_extraction" {
   role          = aws_iam_role.lambda_exec.arn
   handler       = "document_extraction.lambda_handler"
   runtime       = "python3.12"
-  timeout       = 300
+  memory_size   = 3008
+  timeout       = 900
 
   source_code_hash = data.archive_file.document_extraction.output_base64sha256
   environment {
