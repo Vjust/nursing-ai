@@ -1,9 +1,9 @@
 import os
 import uuid
 from datetime import datetime
-
 import boto3
 from boto3.dynamodb.conditions import Key
+import aioboto3
 
 
 class DynamoDBService:
@@ -13,18 +13,25 @@ class DynamoDBService:
         tablename = os.environ["CONVERSATIONS_TABLE_NAME"]
         self.conversation_table = self.dynamodb.Table(tablename)  # type: ignore
 
-    def insert_conversation(
+    async def insert_conversation(
         self, question: str, sources: list, response: str, user_id: str = "default_user"
     ) -> None:
-        item = {
-            "conversation_id": f"{uuid.uuid4()}_{datetime.utcnow().isoformat()}",
-            "user_id": user_id,
-            "timestamp": datetime.utcnow().isoformat(),
-            "question": question,
-            "sources": sources,
-            "response": response,
-        }
-        self.conversation_table.put_item(Item=item)
+        async with aioboto3.Session().client(
+            "dynamodb", region_name="us-east-1"
+        ) as client:
+            await client.put_item(
+                TableName=os.environ["CONVERSATIONS_TABLE_NAME"],
+                Item={
+                    "conversation_id": {
+                        "S": f"{uuid.uuid4()}_{datetime.utcnow().isoformat()}"
+                    },
+                    "user_id": {"S": user_id},
+                    "timestamp": {"S": datetime.utcnow().isoformat()},
+                    "question": {"S": question},
+                    "sources": {"S": str(sources)},
+                    "response": {"S": response},
+                },
+            )
 
     def get_conversation_history(self, user_id: str = "default_user") -> list:
         response = self.conversation_table.query(

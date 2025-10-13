@@ -20,14 +20,7 @@ class MockOpenSearchService:
         """
         Perform hybrid search (text + vector)
         """
-
         ret_val = []
-        if "return_1" in query_text:
-            for i in return_1:
-                ret_val.append(i)
-        elif "return_2" in query_text:
-            for i in return_2:
-                ret_val.append(i)
-        else:
-            pass
+        for i in return_1:
+            ret_val.append(i)
         return ret_val

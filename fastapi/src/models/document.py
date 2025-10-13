@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -13,7 +14,7 @@ class SearchResult(BaseModel):
     document_id: str = Field(..., description="Unique document ID")
     filename: str = Field(..., description="Document filename")
     content: str = Field(..., description="Document content snippet")
-    score: float = Field(..., description="Relevance score")
+    score: Decimal = Field(..., description="Relevance score")
     metadata: Optional[Dict[str, Any]] = Field(
         None, description="Additional metadata (optional)"
     )
@@ -48,7 +49,7 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     answer: str = Field(..., description="AI-generated answer")
     sources: List[SearchResult] = Field(..., description="Source documents used")
-    confidence: float = Field(..., description="Confidence score of the answer")
+    confidence: Decimal = Field(..., description="Confidence score of the answer")
     timestamp: datetime = Field(..., description="Timestamp of response")
     processing_time: str = Field(..., description="Processing time (e.g., 'under_30s')")
     model: str = Field(..., description="Model used for response")

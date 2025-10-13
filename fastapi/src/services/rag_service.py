@@ -1,14 +1,10 @@
 import json
 import logging
 import re
-
-# from math import log
+from decimal import Decimal
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-
-# from typing_extensions import Required
-
 import boto3
 from src.models.document import ChatMessage, ChatResponse, SearchResult
 from src.services.ai_models import get_gpt_model_id, DEFAULT_GPT_MODEL_NAME
@@ -44,13 +40,10 @@ class RAGService:
         user_id: str = "default_user",
     ) -> ChatResponse:
         """Generate a RAG-based response using document context"""
-
         try:
             search_results = await self.opensearch_service.hybrid_search(
                 query_text=question, top_k=5
             )
-
-            logging.info(f"Search results: {search_results}")
 
             if not search_results:
                 return ChatResponse(
@@ -59,45 +52,52 @@ class RAGService:
                         "Please upload some documents first."
                     ),
                     sources=[],
-                    confidence=0.0,
+                    confidence=Decimal("0.0"),
                     timestamp=datetime.now(timezone.utc),
                     processing_time="",
                     model=self.model_id,
                 )
 
             context = self._prepare_context(search_results)
-            logger.info(f"from prepare Context: {context}")
-            # conversation_history = self._prepare_conversation_history(chat_history)
+            conversation_history = self._prepare_conversation_history(chat_history)
 
             if "claude" in self.model_name:
                 response = await self._generate_llm_response_claude(
                     question=question,
                     context=context,
-                    conversation_history=[],
+                    conversation_history=conversation_history,
                 )
+                logger.info("CLAUDE LLM Response")
             else:
                 response = await self._generate_llm_response(
                     question=question,
                     context=context,
-                    conversation_history=[],
+                    conversation_history=conversation_history,
                 )
+                logger.info("GPTOSS LLM Response")
 
             sources = [
                 SearchResult(
                     document_id=result["_id"],
                     filename=result["file_key"],
                     content=result["content"],
-                    score=result["score"],
+                    score=Decimal(str(result["score"])),
                     metadata=result.get("metadata", {}),
                 )
                 for result in search_results
             ]
+            logger.info("generated Sources")
+
+            # Convert to dicts before passing to insert_conversation
+            # sources_dicts = [s.model_dump() if hasattr(s, "model_dump")
+            #                                 else vars(s) for s in sources]
 
             confidence = self._calculate_confidence(search_results)
+            confidence = Decimal(str(confidence))
 
-            self.dynamodb_logger.insert_conversation(
-                question, sources, response, user_id=user_id
-            )
+            # await self.dynamodb_logger.insert_conversation(
+            #     question, sources_dicts, response, user_id=user_id
+            # )
             return ChatResponse(
                 answer=response,
                 sources=sources,
@@ -114,11 +114,17 @@ class RAGService:
     def _prepare_context(self, search_results: List[Dict[str, Any]]) -> str:
         logger.info("Preparing context...")
         context_parts = []
+        seen_files = set()
         for i, result in enumerate(search_results, 1):
-            content = result["content"].strip()
             filename = result["file_key"]
-            if len(content) > 500:
-                content = content[:500] + "..."
+            if filename in seen_files:
+                continue  # Skip duplicate sources
+            seen_files.add(filename)
+            content = result["content"].strip()
+            logger.info(f"Document {i} ({filename}) content length: {len(content)}")
+            # if len(content) > 500:
+            #     logger.info(f"Exceeds 500 Truncating {i} ({filename})")
+            #     content = content[:500] + "..."
             context_parts.append(f"Document {i} ({filename}): \n{content}\n")
         return "\n".join(context_parts)
 
@@ -128,7 +134,7 @@ class RAGService:
         if not chat_history:
             return []
         history = []
-        for message in chat_history[-10:]:
+        for message in chat_history[-5:]:
             history.append({"role": message.role, "content": message.content})
         return history
 
@@ -164,7 +170,6 @@ class RAGService:
                     "top_p": 1,
                 }
             )
-            logger.info(f"In _generate_llm_response request_body: {request_body}")
 
             response = self.bedrock_client.invoke_model(
                 modelId=self.model_id,
@@ -173,11 +178,8 @@ class RAGService:
                 body=request_body,
             )
 
-            logger.info(f"In _generate_llm_response response from llm: {response}")
-
             # Parse the response
             response_body = json.loads(response["body"].read())
-            logger.info(f"Response body: {response_body}")
 
             # OpenAI models return response in 'choices' format
             choices = response_body.get("choices", [])
@@ -189,10 +191,12 @@ class RAGService:
                 answer = re.sub(
                     r"<reasoning>.*?</reasoning>", "", answer, flags=re.DOTALL
                 ).strip()
+
+                # Clean up Markdown table formatting
+                answer = self._clean_markdown_table(answer)
             else:
                 answer = "No response received"
 
-            logger.info("GPT-OSS hello_world_ai executed successfully")
             return answer
 
         except Exception as e:
@@ -212,21 +216,43 @@ class RAGService:
             )
             # Prepare prompt for Bedrock
             prompt = (
-                "You are an expert nursing policy analyst. Based on the provided "
-                "policy documents, create a comprehensive, well-structured response "
-                "that includes:\n\n"
+                "You are an expert nurse practitioner and nursing policy analyst. "
+                "Respond as if you are advising a nurse practitioner "
+                "working in a hospital setting. "
+                "Tailor your response to practical, "
+                "actionable guidance for clinical staff. "
+                "Reference only the provided policy documents and "
+                "cite document names or sections when giving recommendations. "
+                "Be concise and avoid unnecessary repetition. "
+                "Prioritize information that impacts patient care, safety, and "
+                "compliance. "
+                "Highlight steps, precautions, and "
+                "decision points relevant to nursing workflow. "
+                "Use numbered steps for procedures. "
+                "Use tables for comparisons or grouped data. "
+                "Use bold for critical warnings or important notes. "
+                "If the context does not contain enough information, "
+                "state this clearly and "
+                "do not speculate.\n\n"
                 "**Format Requirements:**\n"
                 "- Use clear headings and subheadings\n"
                 "- Present information in logical sections\n"
                 "- Use bullet points for lists and procedures\n"
-                "- Conclude with a brief clinical summary\n\n"
-                "Write in a professional tone suitable for"
-                " healthcare professionals.\n\n"
+                "- Conclude with a brief clinical summary\n"
+                "- If any part of your answer can be organized as a table "
+                "(for grouped, comparative, or list data), always format it "
+                "using **valid Markdown table syntax**. "
+                "Each row must have the same number of columns, "
+                "and do not add extra pipes at the end of rows. "
+                "Use `<br>` for line breaks inside table cells. "
+                "Prefer tables for summarizing guidelines, "
+                "procedures, or comparisons.\n"
+                "Write in a professional tone suitable for "
+                "healthcare professionals.\n\n"
                 f"Policy Context: \n{context}\n"
             )
-            # # Add conversation history
-            # for msg in conversation_history:
-            #     prompt += f"{msg['role'].capitalize()}: {msg['content']}\n"
+            for msg in conversation_history:
+                prompt += f"{msg['role'].capitalize()}: {msg['content']}\n"
             prompt += f"User: {question}\nAssistant: "
 
             request_body = json.dumps(
@@ -236,7 +262,6 @@ class RAGService:
                     "messages": [{"role": "user", "content": prompt}],
                 }
             )
-            logger.info(f"In _generate_llm_response request_body: {request_body}")
 
             response = self.bedrock_client.invoke_model(
                 modelId=self.model_id,
@@ -245,15 +270,11 @@ class RAGService:
                 body=request_body,
             )
 
-            logger.info(f"In _generate_llm_response response from llm: {response}")
-
             # Handle StreamingBody properly - read the bytes and decode
             streaming_body = response["body"]
             raw_response = streaming_body.read().decode("utf-8")
-            logger.info(f"Raw response body: {raw_response}")
 
             response_body = json.loads(raw_response)
-            logger.info(f"Parsed response body: {response_body}")
 
             # For Anthropic Claude models, the response structure is different
             if "content" in response_body:
@@ -263,7 +284,10 @@ class RAGService:
                 # Fallback for other response formats
                 content = response_body.get("completion", "").strip()
 
-            logger.info(f"Extracted content: {content}")
+            # Clean up Markdown table formatting for all cases
+            content = self._clean_markdown_table(content)
+
+            logger.info("Extracted content")
             return content
 
         except Exception as e:
@@ -328,3 +352,32 @@ class RAGService:
         except Exception as e:
             logger.error(f"Error generating answer with sources: {e}")
             raise Exception(f"Failed to generate answer with sources: {e}")
+
+    def _clean_markdown_table(self, table_text: str) -> str:
+        lines = table_text.splitlines()
+        cleaned_lines = []
+        max_cols = 0
+
+        # First pass: find the max number of columns in any row
+        for line in lines:
+            if "|" in line:
+                parts = [
+                    part.strip() for part in line.strip().split("|") if part.strip()
+                ]
+                if len(parts) > max_cols:
+                    max_cols = len(parts)
+
+        # Second pass: clean each line
+        for line in lines:
+            if "|" in line:
+                parts = [
+                    part.strip() for part in line.strip().split("|") if part.strip()
+                ]
+                # Pad with empty strings if needed
+                while len(parts) < max_cols:
+                    parts.append("")
+                cleaned_line = "| " + " | ".join(parts) + " |"
+                cleaned_lines.append(cleaned_line)
+            else:
+                cleaned_lines.append(line)
+        return "\n".join(cleaned_lines)

@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y \
 COPY requirements.txt .
 
 # Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install  -r requirements.txt
 
 # Copy application code
 COPY . .
@@ -23,7 +23,6 @@ USER appuser
 
 # Expose port
 EXPOSE 8000
-
 
 ENV OPENSEARCH_DOMAIN_ENDPOINT="https://vpc-nursing-ai-dev-r4kuoie2ndedvnghm4hjoneppu.us-east-1.es.amazonaws.com"
 ENV OPENSEARCH_INDEX_NAME="nursing-ai-index"
