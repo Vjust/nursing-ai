@@ -89,8 +89,10 @@ class RAGService:
             logger.info("generated Sources")
 
             # Convert to dicts before passing to insert_conversation
-            # sources_dicts = [s.model_dump() if hasattr(s, "model_dump")
-            #                                 else vars(s) for s in sources]
+            # sources_dicts = [
+            #     s.model_dump() if hasattr(s, "model_dump")
+            #                    else vars(s) for s in sources
+            # ]
 
             confidence = self._calculate_confidence(search_results)
             confidence = Decimal(str(confidence))

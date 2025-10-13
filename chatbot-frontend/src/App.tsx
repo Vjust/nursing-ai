@@ -60,30 +60,31 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   // Fetch chat history from backend on initial load
+  //implement once user auth is done
   useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        const response = await fetch(`${API_HOST}/api/conversations/user1`);
-        const data = await response.json();
-        if (data && Array.isArray(data.conversations)) {
-          // Convert backend format to Message[]
-          const messages: Message[] = data.conversations.map((item: any) => ({
-            id: item.conversation_id || generateId(),
-            conversation_id: item.conversation_id,
-            text: item.question + (item.response ? `\n${item.response}` : ''),
-            sender: 'user', // You may want to split user/assistant messages for better UI
-            timestamp: new Date(item.timestamp)
-          }));
-          setState(prevState => ({
-            ...prevState,
-            messages
-          }));
-        }
-      } catch (error) {
-        console.error('Error fetching chat history:', error);
-      }
-    };
-    fetchHistory();
+    // const fetchHistory = async () => {
+    //   try {
+    //     const response = await fetch(`${API_HOST}/api/conversations/user1`);
+    //     const data = await response.json();
+    //     if (data && Array.isArray(data.conversations)) {
+    //       // Convert backend format to Message[]
+    //       const messages: Message[] = data.conversations.map((item: any) => ({
+    //         id: item.conversation_id || generateId(),
+    //         conversation_id: item.conversation_id,
+    //         text: item.question + (item.response ? `\n${item.response}` : ''),
+    //         sender: 'user', // You may want to split user/assistant messages for better UI
+    //         timestamp: new Date(item.timestamp)
+    //       }));
+    //       setState(prevState => ({
+    //         ...prevState,
+    //         messages
+    //       }));
+    //     }
+    //   } catch (error) {
+    //     console.error('Error fetching chat history:', error);
+    //   }
+    // };
+    // fetchHistory();
   }, []);
 
   // Save state to localStorage whenever it changes

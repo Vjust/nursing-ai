@@ -56,7 +56,12 @@ const Chat: React.FC<ChatProps> = ({ messages, sendMessage, clearChat, loading }
             </WelcomeIcon>
             <WelcomeContent>
               <h3>Welcome to Grady Nurse Assistant</h3>
-              <p>I'm here to help you find information about hospital policies and care procedures. How can I assist you today?</p>
+                <p>
+                Please be specific with your question—include the situation, patient population, and setting.<br />
+                (e.g., “What’s the IV flush frequency for a midline in acute care?”)<br />
+                Refer to tip sheet under "Resources" for detailed instructions and guidance.
+                </p>
+                <p>Always refer to the full policy for complete guidance and to ensure compliance with all requirements.</p>
               <WelcomeSuggestions>
                 <SuggestionButton
                   query="What are the infection control protocols?"

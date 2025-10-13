@@ -14,11 +14,13 @@ from src.models.document import (
 )
 from fastapi import FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.services.opensearch_service import OpenSearchService
 from src.services.rag_service import RAGService
 from src.services.ai_models import CheckRAGService
 from src.mock_services.mock_opensearch_service import MockOpenSearchService
+from src.services.dynamodb_service import DynamoDBService
 
 RAG_DEFAULT_TIMEOUT = int(os.getenv("RAG_TIMEOUT", 30))
 
@@ -51,19 +53,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialize services
-# opensearch_service = OpenSearchService()
-# rag_service = RAGService(opensearch_service)
-
-
 # Register CORS headers middleware
-@app.middleware("http")
-async def add_cors_header(request, call_next):
-    response = await call_next(request)
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "*"
-    return response
+# @app.middleware("http")
+# async def add_cors_header(request, call_next):
+# response = await call_next(request)
+# response.headers["Access-Control-Allow-Origin"] = "*"
+# response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+# response.headers["Access-Control-Allow-Headers"] = "*"
+# return response
 
 
 @app.post("/api/chat", response_model=ChatResponse)
@@ -187,10 +184,9 @@ async def feedback(request: FeedbackRequest):
             )
 
         # Log feedback to DynamoDB using the service method
-        from src.services.dynamodb_service import DynamoDBService
+        dynamodb_service = DynamoDBService()
 
-        db_service = DynamoDBService()
-        db_service.insert_feedback(conversation_id, user_id, feedback_score)
+        await dynamodb_service.insert_feedback(conversation_id, user_id, feedback_score)
 
         return {
             "status": "success",
@@ -262,11 +258,13 @@ async def get_conversation_history(user_id: str):
     **Response:**
     - 200: JSON list of conversation items
     """
-    from src.services.dynamodb_service import DynamoDBService
-
-    db_service = DynamoDBService()
-    history = db_service.get_conversation_history(user_id)
-    return {"user_id": user_id, "conversations": history}
+    try:
+        dynamodb_service = DynamoDBService()
+        history = await dynamodb_service.get_conversation_history(user_id)
+        return {"conversations": history}
+    except Exception as e:
+        logger.error(f"Error fetching conversation history: {e}")
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 
 @app.get("/api/conversations/{user_id}/{conversation_id}")
@@ -283,11 +281,9 @@ async def get_conversation(user_id: str, conversation_id: str):
     **Response:**
     - 200: JSON with conversation item or 404 if not found
     """
-    from src.services.dynamodb_service import DynamoDBService
-
     db_service = DynamoDBService()
     # Query by user_id using GSI, then filter for conversation_id
-    history = db_service.get_conversation_history(user_id)
+    history = await db_service.get_conversation_history(user_id)
     convo = next(
         (item for item in history if item.get("conversation_id") == conversation_id),
         None,

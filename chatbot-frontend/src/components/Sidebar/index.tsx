@@ -115,7 +115,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           <NavList>
             <NavItem>
               <NavLink href="#">
-                <FontAwesomeIcon icon={faBookMedical} /> Policy Manual
+                <FontAwesomeIcon icon={faBookMedical} /> Tip Sheet<br />(under Construction)
               </NavLink>
             </NavItem>
             <NavItem>

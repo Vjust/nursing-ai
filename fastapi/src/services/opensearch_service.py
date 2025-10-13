@@ -178,7 +178,7 @@ class OpenSearchService:
                     }
                 )
 
-            logger.info(f"Hybrid search results for {query_text}: {formatted_results}")
+            logger.info("Hybrid search results successful")
 
             # Calculate total hits with fallback
             if "total" in response["hits"]:
