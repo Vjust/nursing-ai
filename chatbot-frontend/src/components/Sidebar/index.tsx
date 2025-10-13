@@ -9,7 +9,8 @@ import {
   faClipboardList,
   faBookMedical,
   faNotesMedical,
-  faQuestionCircle
+  faQuestionCircle,
+  faTrashAlt
 } from '@fortawesome/free-solid-svg-icons';
 import { SidebarProps, RecentSearch } from '../../types';
 import {
@@ -31,7 +32,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   toggleSidebar,
   recentSearches,
   handleQuickLinkClick,
-  handleRecentSearchClick
+  handleRecentSearchClick,
+  clearChat
 }) => {
   return (
     <SidebarContainer $isCollapsed={isCollapsed}>
@@ -83,7 +85,16 @@ const Sidebar: React.FC<SidebarProps> = ({
         </NavSection>
 
         <NavSection>
-          <NavSectionTitle>Recent Searches</NavSectionTitle>
+          <NavSectionTitle style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            Recent Searches
+            <button
+              onClick={clearChat}
+              title="Clear recent searches"
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, marginLeft: 8 }}
+            >
+              <FontAwesomeIcon icon={faTrashAlt} />
+            </button>
+          </NavSectionTitle>
           <NavList>
             {recentSearches.length === 0 ? (
               <EmptyItem>No recent searches</EmptyItem>

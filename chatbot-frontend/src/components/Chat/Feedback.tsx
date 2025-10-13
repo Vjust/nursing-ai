@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faUser, faRobot, faThumbsUp, faThumbsDown } from '@fortawesome/free-solid-svg-icons';
 import { MessageProps } from '../../types';
@@ -14,13 +15,17 @@ import {
   MessageFeedback,
   FeedbackButton,
   CitationLinks,
-  CitationLink
+  CitationLink,
+  MarkdownBlock,
+  QuestionBlock
 } from './styles';
+import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
 
 const API_HOST =
   window.location.hostname === 'localhost'
-    ? 'http://localhost:8000' // local backend
-    : window.location.origin; // develoment, production backend
+    ? 'http://localhost:8000'
+    : window.location.origin;
 
 const Message: React.FC<MessageProps> = ({ message }) => {
   const isUser = message.sender === 'user';
@@ -28,7 +33,6 @@ const Message: React.FC<MessageProps> = ({ message }) => {
 
   const handleFeedback = async (type: 'like' | 'dislike') => {
     setFeedback(prev => prev === type ? null : type);
-    // Send feedback to FastAPI backend
     try {
       await fetch(`${API_HOST}/api/feedback`, {
         method: 'POST',
@@ -40,7 +44,6 @@ const Message: React.FC<MessageProps> = ({ message }) => {
         })
       });
     } catch (err) {
-      // Optionally show error to user
       console.error('Failed to send feedback:', err);
     }
   };
@@ -56,23 +59,40 @@ const Message: React.FC<MessageProps> = ({ message }) => {
           <MessageTime $isUser={isUser}>{formatDate(message.timestamp)}</MessageTime>
         </MessageInfo>
         <MessageText>
-          <p>{message.text}</p>
-          {!isUser && message.citations && message.citations.length > 0 && (
-            <CitationLinks>
-              <strong>Sources: </strong>
-              {message.citations.map((citation, index) => (
-                <CitationLink
-                  key={citation.document_id}
-                  href={citation.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  [{index + 1}] {citation.filename}
-                </CitationLink>
-              ))}
-            </CitationLinks>
+          {isUser ? (
+            <QuestionBlock>
+              {message.text}
+            </QuestionBlock>
+          ) : (
+            <MarkdownBlock>
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                rehypePlugins={[rehypeRaw]}
+              >
+                {message.text}
+              </ReactMarkdown>
+            </MarkdownBlock>
           )}
         </MessageText>
+        {!isUser && message.citations && message.citations.length > 0 && (
+          <CitationLinks>
+            <strong>Sources: </strong>
+            <ol>
+              {Array.from(
+                new Map(
+                  message.citations.map(citation => [
+                    citation.url || citation.filename || citation.document_id,
+                    citation
+                  ])
+                ).values()
+              ).map((citation, index) => (
+                <li key={citation.document_id || index}>
+                  {citation.filename ? citation.filename.split('/').pop() : citation.document_id}
+                </li>
+              ))}
+            </ol>
+          </CitationLinks>
+        )}
         {!isUser && (
           <MessageFeedback>
             <FeedbackButton

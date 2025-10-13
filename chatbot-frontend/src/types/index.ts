@@ -29,6 +29,7 @@ export interface SidebarProps {
   recentSearches: RecentSearch[];
   handleQuickLinkClick: (query: string) => void;
   handleRecentSearchClick: (search: string) => void;
+  clearChat: () => void;
 }
 
 export interface ChatProps {

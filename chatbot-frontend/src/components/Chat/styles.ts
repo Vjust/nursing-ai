@@ -194,22 +194,34 @@ export const MessageText = styled.div`
 `;
 
 export const CitationLinks = styled.div`
-  margin-top: 10px;
-  font-size: 0.85rem;
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: #f6f8fa;
+  border-radius: 6px;
+  font-size: 0.95em;
+  color: #333;
+
+  ol {
+    padding-left: 20px;
+    margin: 0;
+    list-style-type: decimal;
+  }
+
+  li {
+    margin-bottom: 2px;
+  }
 `;
 
 export const CitationLink = styled.a`
-  color: ${theme.colors.gradyBlue};
-  text-decoration: none;
-  margin-right: 10px;
-  display: inline-block;
+  color: #0077cc;
+  text-decoration: underline;
+  margin-right: 8px;
+  word-break: break-all;
 
   &:hover {
-    text-decoration: underline;
-  }
-
-  &:last-child {
-    margin-right: 0;
+    color: #0055a5;
+    // text-decoration: underline;
+    text-decoration: none;
   }
 `;
 
@@ -338,4 +350,60 @@ export const SkeletonLoader = styled.div`
       background-position: -200% 0;
     }
   }
+`;
+
+export const MarkdownBlock = styled.div`
+  padding: 8px 12px;
+  background: #fff;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  font-size: 1em;
+  color: #222;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+
+  ul, ol {
+    margin-left: 24px;
+    margin-bottom: 10px;
+    padding-left: 18px;
+  }
+
+  li {
+    margin-bottom: 4px;
+    line-height: 1.5;
+    list-style-position: inside;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    background: #f6f8fa;
+    border-radius: 4px;
+    font-size: 0.97em;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  th, td {
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid #eee;
+  }
+
+  th {
+    background: #f0f4f8;
+    font-weight: 600;
+    border-bottom: 1px solid #ddd;
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+`;
+
+export const QuestionBlock = styled.div`
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  font-size: 1em;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.03);
 `;

@@ -25,6 +25,15 @@ const Chat: React.FC<ChatProps> = ({ messages, sendMessage, clearChat, loading }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  const handleClearChat = () => {
+    if (typeof clearChat === 'function') {
+      clearChat();
+      // Optionally clear localStorage here if not handled in parent
+      localStorage.removeItem('messages');
+      localStorage.removeItem('recentSearches');
+    }
+  };
+
   return (
     <ChatContainer>
       <ChatHeader>
@@ -32,11 +41,11 @@ const Chat: React.FC<ChatProps> = ({ messages, sendMessage, clearChat, loading }
           <FontAwesomeIcon icon={faCommentMedical} />
           <h2>Healthcare Policy Assistant</h2>
         </ChatTitle>
-        <ChatActions>
-          <button onClick={clearChat} title="Clear chat history">
+        {/* <ChatActions>
+          <button onClick={handleClearChat} title="Clear chat history">
             <FontAwesomeIcon icon={faTrashAlt} />
           </button>
-        </ChatActions>
+        </ChatActions> */}
       </ChatHeader>
 
       <ChatMessages>

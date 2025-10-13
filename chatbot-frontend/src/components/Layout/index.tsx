@@ -58,6 +58,7 @@ const Layout: React.FC<LayoutProps> = ({
         recentSearches={recentSearches}
         handleQuickLinkClick={handleQuickLinkClick}
         handleRecentSearchClick={handleRecentSearchClick}
+        clearChat={clearChat}
       />
 
       <MainContent>

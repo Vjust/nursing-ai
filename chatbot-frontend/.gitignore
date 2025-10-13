@@ -8,3 +8,4 @@ yarn-error.log*
 lerna-debug.log*
 chatbot-frontend/build/
 chatbot-frontend/asset-manifest.json
+package-lock.json

@@ -141,7 +141,7 @@ const App: React.FC = () => {
     }));
 
     try {
-      const response = await fetch(`${API_HOST}/api/chat`, {
+      const response = await fetch(`${API_HOST}/api/chat-claude`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -185,8 +185,10 @@ const App: React.FC = () => {
   const handleClearChat = () => {
     setState(prevState => ({
       ...prevState,
-      messages: []
+      messages: [],
+      recentSearches: [],
     }));
+    localStorage.removeItem('gradyNurseChatState');
   };
 
   // Handle toggling the sidebar
