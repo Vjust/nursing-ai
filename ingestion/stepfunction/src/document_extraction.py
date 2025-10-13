@@ -12,13 +12,17 @@ import urllib.parse
 import os
 import io
 import re
-
 import boto3
 from aws_requests_auth.aws_auth import AWSRequestsAuth
+from bs4 import BeautifulSoup
+from ingestion.stepfunction.try_html_extract import extract_metadata_groups
 import mammoth
 from docx import Document
 import docx2txt
-
+# Third-party
+from PIL import Image
+import pytesseract
+import fitz  # PyMuPDF
 from opensearchpy import OpenSearch, RequestsHttpConnection
 
 # from lib import opensearch
@@ -231,22 +235,47 @@ def extract_content_from_s3(file_key: str) -> bytes:
 def extract_text_from_pdf(file_content: bytes) -> str:
     """Extract text from PDF file content with OCR fallback"""
     try:
-        text_content = []
-        pdf_stream = BytesIO(file_content)
-        reader = PdfReader(pdf_stream)
-
-        for page_num, page in enumerate(reader.pages, start=1):
-            page_text = page.extract_text()
-            if page_text and page_text.strip():
-                text_content.append(f"Page {page_num}:\n{page_text}")
-            else:
-                logger.warning(f"No text extracted from page {page_num}")
-        return "\n\n".join(text_content)
-
+        doc = fitz.open(stream=file_content, filetype="pdf")
+        all_text = []
+        for page in doc:
+            # Extract selectable text
+            page_text = page.get_text("text")
+            # Split into lines and filter out headers/footers and bullets
+            filtered_lines = []
+            for line in page_text.splitlines():
+                line = remove_bullets(line.strip())
+                if line and not is_header_or_footer(line):
+                    filtered_lines.append(line)
+            all_text.extend(filtered_lines)
+            # Extract images and run OCR
+            for img_index, img in enumerate(page.get_images(full=True)):
+                xref = img[0]
+                base_image = doc.extract_image(xref)
+                image_bytes = base_image["image"]
+                image = Image.open(io.BytesIO(image_bytes))
+                ocr_text = pytesseract.image_to_string(image)
+                # Filter OCR text lines as well
+                for ocr_line in ocr_text.splitlines():
+                    ocr_line = remove_bullets(ocr_line.strip())
+                    if ocr_line and not is_header_or_footer(ocr_line):
+                        all_text.append(ocr_line)
+        return "\n".join(all_text)
     except Exception as e:
         logger.error(f"Error extracting text from PDF: {str(e)}")
         raise
 
+def remove_bullets(line):
+    # Remove leading bullet characters and whitespace
+    return re.sub(r"^[•✓\-\*\u2022\s]+", "", line).strip()
+
+def is_header_or_footer(line):
+    # Remove lines like "Page 3 of 3 — ON-Q* Pump"
+    if re.match(r"^Page\s*\d+\s*of\s*\d+\s*[—-]\s*ON-Q\* Pump", line):
+        return True
+    # Remove lines like "Page 2 of 3 — ON-Q* Pump (página 2 de 3 - bomba ON-Q*)"
+    if re.match(r"^Page\s*\d+\s*of\s*\d+\s*[—-].*", line):
+        return True
+    return False
 
 def extract_text_from_doc(file_content: bytes) -> str:
     """Extract text from DOC file content (older Word format)"""
@@ -303,24 +332,64 @@ def extract_text_from_plain_text(file_content: bytes) -> str:
             return ""
 
 
-def extract_text_from_structured_text(file_content: bytes, file_type: str) -> str:
-    """Extract text from structured text files (JSON, XML, HTML)"""
+def extract_text_from_structured_text(file_content: bytes) -> str:
+    """Extract text from structured text files HTML"""
     try:
         text = file_content.decode("utf-8")
+        extracted_text = ""
 
-        if file_type == "json":
-            # Validate JSON format
-            json.loads(text)
-        elif file_type in ["xml", "html", "htm"]:
-            # Basic validation - check for opening tags
-            if "<" not in text:
-                logger.warning(f"File does not appear to be valid {file_type}")
-                return ""
+        # Extract text from elements with class="header"
+        soup = BeautifulSoup(text, "html.parser")
+        # Get all visible text
+        extracted_text = soup.get_text(separator="\n", strip=True)
 
-        return text
+        metadata_groups = extract_metadata_groups(extracted_text)
+        json_metadata = json.dumps(metadata_groups, indent=2, ensure_ascii=False)
+
+        return json_metadata
     except Exception as e:
-        logger.error(f"Error extracting text from {file_type}: {str(e)}")
+        logger.error(f"Error extracting text from html: {str(e)}")
         return ""
+
+def extract_metadata_groups(text: str) -> list:
+    """
+    Extracts all metadata groups from the text and returns a list of dictionaries.
+    Each group starts with 'Document Details For:' and ends before the next group or end of text.
+    If a key is missing in a group, its value will be "".
+    """
+    keys = [
+        "Document Details For",
+        "Document Name",
+        "Document Path",
+        "Description",
+        "Keywords/Standards References",
+        "Document Revision",
+        "Document Status",
+        "Document Status History",
+        "Approval Type",
+        "Approved On",
+        "Approval Expires",
+        "Approved By",
+        "Process Steps",
+        "Revision History"
+    ]
+
+    group_pattern = re.compile(
+        r"(Document Details For:.*?)(?=Document Details For:|$)", re.DOTALL
+    )
+    kv_pattern = re.compile(r"^([\w\s\/]+):\s*(.*)$", re.MULTILINE)
+
+    groups = []
+    for match in group_pattern.finditer(text):
+        group_text = match.group(1)
+        meta = {key: "" for key in keys}  # Default all keys to ""
+        for key, value in kv_pattern.findall(group_text):
+            key = key.strip()
+            value = value.strip()
+            if key in keys:
+                meta[key] = value
+        groups.append(meta)
+    return groups
 
 
 def extract_text_from_csv(file_content: bytes) -> str:
@@ -349,30 +418,11 @@ def extract_text_from_file(file_content: bytes, file_type: str, file_key: str) -
         elif file_type == "doc":
             logger.info(f"in extract_text_from_file from DOC: {file_key}")
             return extract_text_from_doc(file_content)
-        elif file_type in [
-            "txt",
-            "md",
-            "log",
-            "py",
-            "js",
-            "java",
-            "cpp",
-            "c",
-            "h",
-            "sql",
-            "yaml",
-            "yml",
-            "ini",
-            "cfg",
-            "conf",
-        ]:
-            logger.info(f"in extract_text_from_file text from plain text: {file_key}")
-            return extract_text_from_plain_text(file_content)
-        elif file_type in ["json", "xml", "html", "htm"]:
+        elif file_type=="html":
             logger.info(
-                f"in extract_text_from_file text from structured text: {file_key}"
+                f"in extract_text_from_file text from html: {file_key}"
             )
-            return extract_text_from_structured_text(file_content, file_type)
+            return extract_text_from_structured_text(file_content)
         elif file_type == "csv":
             logger.info(f"in extract_text_from_file text from CSV: {file_key}")
             return extract_text_from_csv(file_content)
