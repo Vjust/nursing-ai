@@ -196,7 +196,7 @@ class TextChunkerEmbedder:
         Complete pipeline: chunk text and generate embeddings.
 
         Args:
-            text: Input text from PDF extraction
+            text: Input text from extraction
 
         Returns:
             List of dictionaries with chunks and embeddings

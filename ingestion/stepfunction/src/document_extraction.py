@@ -15,10 +15,8 @@ import re
 import boto3
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 from bs4 import BeautifulSoup
-from ingestion.stepfunction.try_html_extract import extract_metadata_groups
 import mammoth
-from docx import Document
-import docx2txt
+import docx
 # Third-party
 from PIL import Image
 import pytesseract
@@ -27,7 +25,6 @@ from opensearchpy import OpenSearch, RequestsHttpConnection
 
 # from lib import opensearch
 from utils import log_to_dynamodb, create_response
-from pypdf import PdfReader
 from io import BytesIO
 from text_chunk_embedder import TextChunkerEmbedder
 
@@ -278,15 +275,54 @@ def is_header_or_footer(line):
     return False
 
 def extract_text_from_doc(file_content: bytes) -> str:
-    """Extract text from DOC file content (older Word format)"""
+    """
+    Extract text from DOC file content using python-docx.
+    Returns combined text from paragraphs, tables, and images.
+    """
     try:
-        # Create a BytesIO object from the file content
         doc_file = io.BytesIO(file_content)
+        doc = docx.Document(doc_file)
+        paragraph_text = []
+        table_text = []
+        image_text = []
 
-        # Extract text using docx2txt
-        text = docx2txt.process(doc_file)
+        # Extract text from paragraphs
+        for para in doc.paragraphs:
+            text = para.text.strip()
+            if text:
+                paragraph_text.append(text)
 
-        return text if text else ""
+        # Extract text from tables
+        for table in doc.tables:
+            for row in table.rows:
+                row_text = []
+                for cell in row.cells:
+                    cell_text = cell.text.strip()
+                    if cell_text:
+                        row_text.append(cell_text)
+                if row_text:
+                    table_text.append(" | ".join(row_text))
+
+        # Extract text from images
+        for rel in doc.part._rels:
+            rel = doc.part._rels[rel]
+            if "image" in rel.target_ref:
+                image_data = rel.target_part.blob
+                image = Image.open(io.BytesIO(image_data))
+                text_from_image = pytesseract.image_to_string(image)
+                if text_from_image.strip():
+                    image_text.append(text_from_image.strip())
+
+        # Combine all extracted text into a single string
+        combined_text = ""
+        if paragraph_text:
+            combined_text += "Paragraph Text:\n" + "\n".join(paragraph_text) + "\n\n"
+        if table_text:
+            combined_text += "Table Text:\n" + "\n".join(table_text) + "\n\n"
+        if image_text:
+            combined_text += "Text from Images:\n" + "\n".join(image_text) + "\n"
+
+        return combined_text.strip()
 
     except ImportError:
         logger.warning("docx2txt not installed. Install with: pip install docx2txt")
@@ -297,17 +333,54 @@ def extract_text_from_doc(file_content: bytes) -> str:
 
 
 def extract_text_from_docx(file_content: bytes) -> str:
-    """Extract text from DOCX file content"""
+    """
+    Extract text from DOCX file content using python-docx.
+    Returns combined text from paragraphs, tables, and images.
+    """
     try:
-        # Create a BytesIO object from the file content
-        logger.info("extracting text from docx: extract_")
-        docx_bytes = io.BytesIO(file_content)
-        result = mammoth.extract_raw_text(docx_bytes)
-        text = result.value
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        text = re.sub(r" {2,}", " ", text)
-        text = text.strip()
-        return text
+        doc_file = io.BytesIO(file_content)
+        doc = docx.Document(doc_file)
+        paragraph_text = []
+        table_text = []
+        image_text = []
+
+        # Extract text from paragraphs
+        for para in doc.paragraphs:
+            text = para.text.strip()
+            if text:
+                paragraph_text.append(text)
+
+        # Extract text from tables
+        for table in doc.tables:
+            for row in table.rows:
+                row_text = []
+                for cell in row.cells:
+                    cell_text = cell.text.strip()
+                    if cell_text:
+                        row_text.append(cell_text)
+                if row_text:
+                    table_text.append(" | ".join(row_text))
+
+        # Extract text from images
+        for rel in doc.part._rels:
+            rel = doc.part._rels[rel]
+            if "image" in rel.target_ref:
+                image_data = rel.target_part.blob
+                image = Image.open(io.BytesIO(image_data))
+                text_from_image = pytesseract.image_to_string(image)
+                if text_from_image.strip():
+                    image_text.append(text_from_image.strip())
+
+        # Combine all extracted text into a single string
+        combined_text = ""
+        if paragraph_text:
+            combined_text += "\n".join(paragraph_text) + "\n\n"
+        if table_text:
+            combined_text += "Table Text:\n" + "\n".join(table_text) + "\n\n"
+        if image_text:
+            combined_text += "Text from Images:\n" + "\n".join(image_text) + "\n"
+
+        return combined_text.strip()
 
     except ImportError:
         logger.warning(
@@ -332,8 +405,8 @@ def extract_text_from_plain_text(file_content: bytes) -> str:
             return ""
 
 
-def extract_text_from_structured_text(file_content: bytes) -> str:
-    """Extract text from structured text files HTML"""
+def extract_text_from_html(file_content: bytes) -> str:
+    """Extract text from HTML files"""
     try:
         text = file_content.decode("utf-8")
         extracted_text = ""
@@ -392,20 +465,6 @@ def extract_metadata_groups(text: str) -> list:
     return groups
 
 
-def extract_text_from_csv(file_content: bytes) -> str:
-    """Extract text from CSV files"""
-    try:
-        text = file_content.decode("utf-8")
-        # Basic CSV validation - check for common delimiters
-        if "," not in text and "\t" not in text:
-            logger.warning("File does not appear to be valid CSV")
-            return ""
-        return text
-    except Exception as e:
-        logger.error(f"Error extracting text from CSV: {str(e)}")
-        return ""
-
-
 def extract_text_from_file(file_content: bytes, file_type: str, file_key: str) -> str:
     """Extract text from various file types"""
     try:
@@ -422,10 +481,7 @@ def extract_text_from_file(file_content: bytes, file_type: str, file_key: str) -
             logger.info(
                 f"in extract_text_from_file text from html: {file_key}"
             )
-            return extract_text_from_structured_text(file_content)
-        elif file_type == "csv":
-            logger.info(f"in extract_text_from_file text from CSV: {file_key}")
-            return extract_text_from_csv(file_content)
+            return extract_text_from_html(file_content)
         else:
             # Try to extract as plain text
             logger.info(f"in extract_text_from_file text from plain text: {file_key}")
