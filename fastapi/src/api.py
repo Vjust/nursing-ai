@@ -120,6 +120,53 @@ async def do_chat_claude(chat: ChatRequest):
         opensearch_service = OpenSearchService()
         rag_service = RAGService(
             opensearch_service=opensearch_service,
+            model_name="claude-sonnet-4.0",
+        )
+        question = chat.question
+        user_id = chat.user_id or "default_user"
+
+        if not question or not question.strip():
+            raise HTTPException(
+                status_code=400, detail="Question is required and cannot be empty"
+            )
+
+        timeout_seconds = RAG_DEFAULT_TIMEOUT
+        try:
+            response = await asyncio.wait_for(
+                rag_service.chat_generate_response(question, user_id=user_id),
+                timeout=timeout_seconds,
+            )
+            if not response:
+                raise HTTPException(
+                    status_code=500, detail="Empty response from RAG service"
+                )
+            return response
+        except asyncio.TimeoutError:
+            logging.warning(f"RAG processing timeout for question: {question[:100]}...")
+            raise HTTPException(
+                status_code=408,
+                detail="Request timeout - RAG processing took too long",
+            )
+    except HTTPException:
+        raise
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON format")
+    except Exception as e:
+        logging.error(f"Unexpected error: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@app.post("/api/chat-claude35", response_model=ChatResponse)
+async def do_chat_claude35(chat: ChatRequest):
+    """
+    Generate a RAG-based answer to a user question using document context.
+    Request body: ChatRequest
+    Returns: ChatResponse
+    """
+    try:
+        opensearch_service = OpenSearchService()
+        rag_service = RAGService(
+            opensearch_service=opensearch_service,
             model_name="claude-sonnet-3.5",
         )
         question = chat.question
@@ -374,7 +421,7 @@ async def chat_model_check():
         # Call the hello_world_ai method
         # ai_response = await rag_service.check_claude_35()
         # ai_response = await rag_service.check_gpt_oss()
-        ai_response = await rag_service.check_claude_35()
+        ai_response = await rag_service.check_claude_40()
 
         return {
             "status": "success",
@@ -458,7 +505,7 @@ async def do_chat_mock(chat: ChatRequest):
     try:
         opensearch_service = MockOpenSearchService()
         rag_service = RAGService(
-            opensearch_service=opensearch_service, model_name="claude-sonnet-3.5"
+            opensearch_service=opensearch_service, model_name="claude-sonnet-4.0"
         )
         question = chat.question
         user_id = chat.user_id or "default_user"

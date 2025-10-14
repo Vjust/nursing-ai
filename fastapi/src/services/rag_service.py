@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import boto3
 from src.models.document import ChatMessage, ChatResponse, SearchResult
-from src.services.ai_models import get_gpt_model_id, DEFAULT_GPT_MODEL_NAME
+from src.services.ai_models import (
+    get_gpt_model_id,
+    DEFAULT_GPT_MODEL_NAME,
+)
 from src.services.dynamodb_service import DynamoDBService
 
 logger = logging.getLogger(__name__)
@@ -27,6 +30,7 @@ class RAGService:
         self.temperature = 0.7
         self.model_name = model_name
         self.model_id = get_gpt_model_id(model_name)
+
         logger.info(f"Model ID in __init__ RAGService: {self.model_id}")
         logger.info(f"Model Name in __init__ RAGService: {self.model_name}")
 

@@ -17,17 +17,19 @@ TEXT_EMBEDDINGS_MODEL = "amazon.titan-embed-text-v1"
 SENTENCE_TRANSFORMER_MODEL = "all-MiniLM-L6-v2"
 DEFAULT_GPT_MODEL_NAME = "gpt-oss"
 
-# Alternative model options (for easy switching)
-# listed for reference
+# model options
 GPT_MODEL_OPTIONS = {
-    # "claude-3-sonnet": "anthropic.claude-3-sonnet-20240229-v1:0",
     "nova-micro": "amazon.nova-micro-v1:0",
     "gpt-oss": "openai.gpt-oss-120b-1:0",
-    # "gpt-4-turbo": "openai.gpt-4-turbo-0613",
-    # "gpt-3-5-turbo": "openai.gpt-3-5-turbo-0301",
-    # "claude-sonnet-4": "anthropic.claude-sonnet-4-20250514-v1:0",
     "claude-sonnet-3.5": "anthropic.claude-3-5-sonnet-20240620-v1:0",
+    # note: for sonnet 4.0, 4.5 - these IDs are actually an inference id
+    "claude-sonnet-4.0": "us.anthropic.claude-sonnet-4-20250514-v1:0",  # inference-id
+    "claude-sonnet-4.5": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",  # inference-id
 }
+
+# note : to list inference IDs/profiles
+# run CLI : aws bedrock list-inference-profiles
+
 
 # Alternative model options (for easy switching)
 # listed for reference
@@ -101,6 +103,33 @@ class CheckRAGService:
         except Exception as e:
             logger.error(f"Error in list_all_models method: {e}")
             raise Exception(f"Failed to execute list_all_models: {e}")
+
+    async def check_claude_40(self) -> str:
+        # Initialize the Bedrock client
+        bedrock_runtime = boto3.client(
+            service_name="bedrock-runtime",
+            region_name="us-east-1",
+        )
+
+        # Prepare the request using the Messages API format
+        request_body = json.dumps(
+            {
+                "anthropic_version": "bedrock-2023-05-31",
+                "max_tokens": 1000,
+                "messages": [{"role": "user", "content": "What is AI?"}],
+            }
+        )
+
+        response = bedrock_runtime.invoke_model(
+            modelId=get_gpt_model_id("claude-sonnet-4.0"),
+            body=request_body,
+            contentType="application/json",
+            accept="application/json",
+        )
+
+        # Parse and print the response
+        response_body = json.loads(response["body"].read())
+        return response_body
 
     async def check_claude_35(self) -> str:
         # Initialize the Bedrock client
@@ -253,58 +282,3 @@ class CheckRAGService:
         except Exception as e:
             logger.error(f"Error in check_gpt_oss method: {e}")
             raise Exception(f"Failed to execute check_gpt_oss: {e}")
-
-
-# this endpoint is disabled for now (needs IAM role with appropriate
-# Bedrock access)
-# @app.get("/api/list-models-in-account")
-# async def list_models_in_account():
-#     """
-#     List all models available in the AWS account.
-
-#     **GET /api/list-models-in-account**
-
-#     **Response:**
-#     - 200: JSON with model IDs and names
-#     - 500: Error occurred
-#     """
-#     try:
-#         rag_service = CheckRAGService()
-#         models = await rag_service.list_all_models()
-#         return {
-#             "status": "success",
-#             "models": models,
-#             "timestamp": datetime.now(timezone.utc).isoformat(),
-#         }
-#     except Exception as e:
-#         logging.error(f"Error listing models: {e}")
-#         raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# this code is from ingestion (if we ever change the model)
-# embeddings generation code for reference
-# Prepare the request body based on the model
-# if 'titan' in self.model_id.lower():
-#     # Amazon Titan Embed model format
-#     body = json.dumps({
-#         "inputText": chunk.text
-#     })
-# elif 'cohere' in self.model_id.lower():
-#     # Cohere embed model format
-#     body = json.dumps({
-#         "texts": [chunk.text],
-#         "input_type": "search_document"
-#     })
-# else:
-#     # Generic format - adjust based on your specific model
-#     body = json.dumps({
-#         "inputText": chunk.text
-#     })
-
-# Extract embedding based on model type
-# if 'titan' in self.model_id.lower():
-#     embedding = response_body.get('embedding', [])
-# elif 'cohere' in self.model_id.lower():
-#     embedding = response_body.get('embeddings', [[]])[0]
-# else:
-#     embedding = response_body.get('embedding', [])
