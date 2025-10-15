@@ -215,7 +215,7 @@ resource "aws_iam_role_policy" "eventbridge_invoke_sfn_policy" {
     Statement = [{
       Effect   = "Allow",
       Action   = ["states:StartExecution"],
-      Resource = aws_sfn_state_machine.ingestion_pipeline.arn
+      Resource = "*"
     }]
   })
 }
@@ -266,8 +266,8 @@ resource "aws_iam_role_policy" "lambda_extra_perms" {
           "s3:GetBucketLocation"
         ],
         Resource = [
-          aws_s3_bucket.pdf_in.arn,
-          "${aws_s3_bucket.pdf_in.arn}/*"
+          "arn:aws:s3:::nursing-ai*",
+          "arn:aws:s3:::nursing-ai*/*"
         ]
       },
       {
