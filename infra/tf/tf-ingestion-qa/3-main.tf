@@ -108,7 +108,7 @@ resource "aws_dynamodb_table" "chatbot-conversations" {
 ######################################################
 
 resource "aws_iam_role" "sfn_role" {
-  name = "${local.name}-sfn-role"
+  name_prefix = "${local.name}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17",
     Statement = [
@@ -122,7 +122,7 @@ resource "aws_iam_role" "sfn_role" {
 }
 
 resource "aws_iam_role_policy" "sfn_policy" {
-  name = "${local.name}-sfn-policy"
+  name_prefix = "${local.name}"
   role = aws_iam_role.sfn_role.id
   policy = jsonencode({
     Version = "2012-10-17",
@@ -206,7 +206,7 @@ data "aws_iam_role" "existing_eventbridge_role" {
 
 # EventBridge needs a role to call Step Functions StartExecution
 resource "aws_iam_role" "eventbridge_invoke_sfn_role" {
-  name = "${local.name}-events-invoke-sfn-role"
+  name_prefix = "${local.name}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17",
     Statement = [{
@@ -218,7 +218,7 @@ resource "aws_iam_role" "eventbridge_invoke_sfn_role" {
 }
 
 resource "aws_iam_role_policy" "eventbridge_invoke_sfn_policy" {
-  name = "${local.name}-events-invoke-sfn-policy"
+  name_prefix = "${local.name}"
   role = aws_iam_role.eventbridge_invoke_sfn_role.id
   policy = jsonencode({
     Version = "2012-10-17",
@@ -247,106 +247,108 @@ data "aws_iam_role" "existing_lambda_exec" {
 }
 
 
-# resource "aws_iam_role" "lambda_exec" {
-#   name = "${local.name}-lambda-exec"
-#   assume_role_policy = jsonencode({
-#     Version = "2012-10-17",
-#     Statement = [
-#       {
-#         Action    = "sts:AssumeRole",
-#         Effect    = "Allow",
-#         Principal = { Service = "lambda.amazonaws.com" }
-#       }
-#     ]
-#   })
-# }
+resource "aws_iam_role" "lambda_exec" {
+  name_prefix = "${local.name}"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Action    = "sts:AssumeRole",
+        Effect    = "Allow",
+        Principal = { Service = "lambda.amazonaws.com" }
+      }
+    ]
+  })
+}
 
-# resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
-#   role       = data.aws_iam_role.existing_lambda_exec.name
-#   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-# }
+resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
+  role       = aws_iam_role.lambda_exec.name
+  # role       = data.aws_iam_role.existing_lambda_exec.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
 
-# resource "aws_iam_role_policy" "lambda_extra_perms" {
-#   name = "${local.name}-lambda-extra"
-#   role = data.aws_iam_role.existing_lambda_exec.id
-#   policy = jsonencode({
-#     Version = "2012-10-17",
-#     Statement = [
-#       {
-#         Effect = "Allow",
-#         Action = [
-#           "s3:GetObject",
-#           "s3:ListBucket",
-#           "s3:ListBucketVersions",
-#           "s3:ListBucketMultipartUploads",
-#           "s3:GetBucketLocation"
-#         ],
-#         Resource = [
-#           aws_s3_bucket.pdf_in.arn,
-#           "${aws_s3_bucket.pdf_in.arn}/*"
-#         ]
-#       },
-#       {
-#         Effect = "Allow",
-#         Action = [
-#           "secretsmanager:GetSecretValue"
-#         ],
-#         Resource = "*"
-#       },
-#       {
-#         Effect = "Allow",
-#         Action = [
-#           "textract:StartDocumentTextDetection",
-#           "textract:GetDocumentTextDetection"
-#         ],
-#         Resource = "*"
-#       },
-#       {
-#         Effect = "Allow",
-#         Action = [
-#           "dynamodb:DescribeTable",
-#           "dynamodb:PutItem",
-#           "dynamodb:Scan",
-#           "dynamodb:Query",
-#           "dynamodb:GetItem",
-#           "dynamodb:UpdateItem",
-#           "dynamodb:DeleteItem",
-#           "s3:GetObject",
-#           "s3:ListBucket"
-#         ],
-#         Resource = [aws_dynamodb_table.ingestion_log.arn,
-#           aws_dynamodb_table.embedding_table.arn
-#         ]
-#       },
-#       {
-#         "Effect" : "Allow",
-#         "Action" : [
-#           "ec2:CreateNetworkInterface",
-#           "ec2:DescribeNetworkInterfaces",
-#           "ec2:DeleteNetworkInterface"
-#         ],
-#         "Resource" : "*"
-#       },
-#       {
-#         Effect = "Allow",
-#         Action = [
-#           "es:ESHttpPut",
-#           "es:ESHttpPost",
-#           "es:ESHttpGet",
-#           "es:ESHttpDelete"
-#         ],
-#         Resource = "*" # Replace with your OpenSearch domain ARN for tighter security
-#       },
-#       {
-#         Effect = "Allow",
-#         Action = [
-#           "bedrock:InvokeModel"
-#         ],
-#         Resource = "*" # Update with specific Bedrock model ARN if available
-#       }
-#     ]
-#   })
-# }
+resource "aws_iam_role_policy" "lambda_extra_perms" {
+  name_prefix = "${local.name}"
+  role = aws_iam_role.lambda_exec.id
+  # role = data.aws_iam_role.existing_lambda_exec.id
+  policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Effect = "Allow",
+        Action = [
+          "s3:GetObject",
+          "s3:ListBucket",
+          "s3:ListBucketVersions",
+          "s3:ListBucketMultipartUploads",
+          "s3:GetBucketLocation"
+        ],
+        Resource = [
+          aws_s3_bucket.pdf_in.arn,
+          "${aws_s3_bucket.pdf_in.arn}/*"
+        ]
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "secretsmanager:GetSecretValue"
+        ],
+        Resource = "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "textract:StartDocumentTextDetection",
+          "textract:GetDocumentTextDetection"
+        ],
+        Resource = "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "dynamodb:DescribeTable",
+          "dynamodb:PutItem",
+          "dynamodb:Scan",
+          "dynamodb:Query",
+          "dynamodb:GetItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:DeleteItem",
+          "s3:GetObject",
+          "s3:ListBucket"
+        ],
+        Resource = [aws_dynamodb_table.ingestion_log.arn,
+          aws_dynamodb_table.embedding_table.arn
+        ]
+      },
+      {
+        "Effect" : "Allow",
+        "Action" : [
+          "ec2:CreateNetworkInterface",
+          "ec2:DescribeNetworkInterfaces",
+          "ec2:DeleteNetworkInterface"
+        ],
+        "Resource" : "*"
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "es:ESHttpPut",
+          "es:ESHttpPost",
+          "es:ESHttpGet",
+          "es:ESHttpDelete"
+        ],
+        Resource = "*" # Replace with your OpenSearch domain ARN for tighter security
+      },
+      {
+        Effect = "Allow",
+        Action = [
+          "bedrock:InvokeModel"
+        ],
+        Resource = "*" # Update with specific Bedrock model ARN if available
+      }
+    ]
+  })
+}
 
 
 ######################################################

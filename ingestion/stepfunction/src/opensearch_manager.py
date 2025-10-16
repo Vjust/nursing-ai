@@ -602,9 +602,8 @@ def get_doc_stats(client: OpenSearch, index_name: str) -> dict:
         agg_body = {
             "size": 0,
             "aggs": {
-                "unique_files": {"cardinality": {"field": "file_key.keyword"}},
-                "categories": {"terms": {"field": "category.keyword", "size": 10}},
-                "file_types": {"terms": {"field": "file_key.keyword", "size": 20}},
+                "unique_files": {"cardinality": {"field": "file_key"}},
+                "categories": {"terms": {"field": "category", "size": 10}},
             },
         }
 
@@ -612,7 +611,6 @@ def get_doc_stats(client: OpenSearch, index_name: str) -> dict:
 
         unique_files = agg_response["aggregations"]["unique_files"]["value"]
         categories = agg_response["aggregations"]["categories"]["buckets"]
-        file_types = agg_response["aggregations"]["file_types"]["buckets"]
 
         # Get index size
         index_size = stats["indices"][index_name]["total"]["store"]["size_in_bytes"]
