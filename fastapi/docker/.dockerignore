@@ -1,0 +1,34 @@
+
+# Virtual environments
+.venv/
+.venv_3.12
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Development files
+.git/
+.gitignore
+*.md
+.python-version
+
+# Test files
+tests/
+pytest.ini
+run_test.sh
+
+# Build files
+docker/
+build_*.sh
+.env*
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
