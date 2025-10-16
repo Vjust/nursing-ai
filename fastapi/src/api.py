@@ -505,7 +505,7 @@ async def do_chat_mock(chat: ChatRequest):
     try:
         opensearch_service = MockOpenSearchService()
         rag_service = RAGService(
-            opensearch_service=opensearch_service, model_name="claude-sonnet-4.0"
+            opensearch_service=opensearch_service, model_name="claude-sonnet-3.5"
         )
         question = chat.question
         user_id = chat.user_id or "default_user"

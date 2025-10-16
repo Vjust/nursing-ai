@@ -1,14 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { ThemeProvider } from 'styled-components';
-import Layout from './components/Layout';
-import { GlobalStyles } from './styles/GlobalStyles';
-import { theme } from './styles/theme';
-import { Message, RecentSearch, AppState } from './types';
-import { generateId, processMessage, getCitations } from './utils';
+import React, { useState, useEffect } from "react";
+import { ThemeProvider } from "styled-components";
+import Layout from "./components/Layout";
+import { GlobalStyles } from "./styles/GlobalStyles";
+import { theme } from "./styles/theme";
+import { Message, RecentSearch, AppState } from "./types";
+import { generateId, processMessage, getCitations } from "./utils";
 
 const API_HOST =
-  window.location.hostname === 'localhost'
-    ? 'http://localhost:8000' // local backend
+  window.location.hostname === "localhost"
+    ? "http://localhost:8000" // local backend
     : window.location.origin; // develoment, production backend
 
 const App: React.FC = () => {
@@ -16,13 +16,13 @@ const App: React.FC = () => {
   const initialState: AppState = {
     messages: [],
     recentSearches: [],
-    isSidebarCollapsed: window.innerWidth <= 992
+    isSidebarCollapsed: window.innerWidth <= 992,
   };
 
   // Load state from localStorage if available
   const loadState = (): AppState => {
     try {
-      const savedState = localStorage.getItem('gradyNurseChatState');
+      const savedState = localStorage.getItem("gradyNurseChatState");
       if (savedState) {
         const parsedState = JSON.parse(savedState);
 
@@ -30,31 +30,32 @@ const App: React.FC = () => {
         if (parsedState.messages) {
           parsedState.messages = parsedState.messages.map((msg: any) => ({
             ...msg,
-            timestamp: new Date(msg.timestamp)
+            timestamp: new Date(msg.timestamp),
           }));
         }
 
         if (parsedState.recentSearches) {
-          parsedState.recentSearches = parsedState.recentSearches.map((search: any) => ({
-            ...search,
-            timestamp: new Date(search.timestamp)
-          }));
+          parsedState.recentSearches = parsedState.recentSearches.map(
+            (search: any) => ({
+              ...search,
+              timestamp: new Date(search.timestamp),
+            }),
+          );
         }
 
         // Always start with an empty messages array to show the welcome message
         return {
           ...initialState,
           ...parsedState,
-          messages: [] // Force empty messages to show welcome message
+          messages: [], // Force empty messages to show welcome message
         };
       }
     } catch (error) {
-      console.error('Error loading state from localStorage:', error);
+      console.error("Error loading state from localStorage:", error);
     }
 
     return initialState;
   };
-
 
   const [state, setState] = useState<AppState>(loadState);
   const [loading, setLoading] = useState(false);
@@ -90,9 +91,9 @@ const App: React.FC = () => {
   // Save state to localStorage whenever it changes
   useEffect(() => {
     try {
-      localStorage.setItem('gradyNurseChatState', JSON.stringify(state));
+      localStorage.setItem("gradyNurseChatState", JSON.stringify(state));
     } catch (error) {
-      console.error('Error saving state to localStorage:', error);
+      console.error("Error saving state to localStorage:", error);
     }
   }, [state]);
 
@@ -103,27 +104,27 @@ const App: React.FC = () => {
     const userMessage: Message = {
       id: generateId(),
       text,
-      sender: 'user',
-      timestamp: new Date()
+      sender: "user",
+      timestamp: new Date(),
     };
 
     // Add to messages
-    setState(prevState => ({
+    setState((prevState) => ({
       ...prevState,
-      messages: [...prevState.messages, userMessage]
+      messages: [...prevState.messages, userMessage],
     }));
 
     // Add to recent searches
     const newSearch: RecentSearch = {
       id: generateId(),
       text,
-      timestamp: new Date()
+      timestamp: new Date(),
     };
 
-    setState(prevState => {
+    setState((prevState) => {
       // Remove duplicate if exists
       const filteredSearches = prevState.recentSearches.filter(
-        search => search.text.toLowerCase() !== text.toLowerCase()
+        (search) => search.text.toLowerCase() !== text.toLowerCase(),
       );
 
       // Add new search at the beginning
@@ -131,51 +132,51 @@ const App: React.FC = () => {
 
       return {
         ...prevState,
-        recentSearches: updatedSearches
+        recentSearches: updatedSearches,
       };
     });
 
     // Prepare chat history for backend
-    const chatHistory = state.messages.map(msg => ({
-      role: msg.sender === 'user' ? 'user' : 'assistant',
-      content: msg.text
+    const chatHistory = state.messages.map((msg) => ({
+      role: msg.sender === "user" ? "user" : "assistant",
+      content: msg.text,
     }));
 
     try {
       const response = await fetch(`${API_HOST}/api/chat-claude`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: text,
-          user_id: 'user1',
-          chat_history: chatHistory.length > 0 ? chatHistory : undefined
-        })
+          user_id: "user1",
+          chat_history: [],
+        }),
       });
       const data = await response.json();
 
       const systemMessage: Message = {
         id: generateId(),
         text: data.answer,
-        sender: 'system',
+        sender: "system",
         timestamp: new Date(),
-        citations: data.sources || []
+        citations: data.sources || [],
       };
 
-      setState(prevState => ({
+      setState((prevState) => ({
         ...prevState,
-        messages: [...prevState.messages, systemMessage]
+        messages: [...prevState.messages, systemMessage],
       }));
     } catch (error) {
       // Optionally show error message in chat
       const errorMessage: Message = {
         id: generateId(),
-        text: 'Error: Unable to get response from server.',
-        sender: 'system',
-        timestamp: new Date()
+        text: "Error: Unable to get response from server.",
+        sender: "system",
+        timestamp: new Date(),
       };
-      setState(prevState => ({
+      setState((prevState) => ({
         ...prevState,
-        messages: [...prevState.messages, errorMessage]
+        messages: [...prevState.messages, errorMessage],
       }));
     } finally {
       setLoading(false);
@@ -184,19 +185,19 @@ const App: React.FC = () => {
 
   // Handle clearing the chat
   const handleClearChat = () => {
-    setState(prevState => ({
+    setState((prevState) => ({
       ...prevState,
       messages: [],
       recentSearches: [],
     }));
-    localStorage.removeItem('gradyNurseChatState');
+    localStorage.removeItem("gradyNurseChatState");
   };
 
   // Handle toggling the sidebar
   const handleToggleSidebar = () => {
-    setState(prevState => ({
+    setState((prevState) => ({
       ...prevState,
-      isSidebarCollapsed: !prevState.isSidebarCollapsed
+      isSidebarCollapsed: !prevState.isSidebarCollapsed,
     }));
   };
 
